@@ -737,7 +737,7 @@ class PdfService {
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text('Generated On: $todayStr | Total Records: ${guests.length} | Total Donations: Rs. ${NumberFormat('#,##,##0', 'en_IN').format(totalDonations)}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                pw.Text('Generated On: $todayStr | Total Records: ${guests.length} | Total Donations: ${formatPdfCurrency(totalDonations)}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
                 pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: primaryColor)),
               ],
             ),
@@ -755,49 +755,49 @@ class PdfService {
                 for (final col in selectedColumns) {
                   switch (col) {
                     case 'name':
-                      row.add(g.guestName);
+                      row.add(cleanPdfText(g.guestName));
                       break;
                     case 'phone':
-                      row.add(g.phoneNumber.isNotEmpty ? g.phoneNumber : '-');
+                      row.add(cleanPdfText(g.phoneNumber));
                       break;
                     case 'occupation':
-                      row.add((g.occupation != null && g.occupation!.isNotEmpty) ? g.occupation! : '-');
+                      row.add(cleanPdfText(g.occupation));
                       break;
                     case 'place':
-                      row.add(g.place);
+                      row.add(cleanPdfText(g.place));
                       break;
                     case 'district':
-                      row.add(g.district);
+                      row.add(cleanPdfText(g.district));
                       break;
                     case 'state':
-                      row.add((g.state != null && g.state!.isNotEmpty) ? g.state! : '-');
+                      row.add(cleanPdfText(g.state));
                       break;
                     case 'country':
-                      row.add((g.country != null && g.country!.isNotEmpty) ? g.country! : '-');
+                      row.add(cleanPdfText(g.country));
                       break;
                     case 'purpose':
-                      row.add(g.purpose);
+                      row.add(cleanPdfText(g.purpose));
                       break;
                     case 'donation':
-                      row.add(g.donationAmount > 0 ? NumberFormat('#,##,##0', 'en_IN').format(g.donationAmount) : '-');
+                      row.add(g.donationAmount > 0 ? formatPdfCurrency(g.donationAmount) : '-');
                       break;
                     case 'receipt':
-                      row.add((g.receiptNo != null && g.receiptNo!.trim().isNotEmpty) ? g.receiptNo!.trim() : '-');
+                      row.add(cleanPdfText(g.receiptNo));
                       break;
                     case 'donation_to':
-                      row.add((g.donationTo != null && g.donationTo!.trim().isNotEmpty) ? g.donationTo!.trim() : '-');
+                      row.add(cleanPdfText(g.donationTo));
                       break;
                     case 'handled_by':
-                      row.add((g.handledBy != null && g.handledBy!.trim().isNotEmpty) ? g.handledBy!.trim() : '-');
+                      row.add(cleanPdfText(g.handledBy));
                       break;
                     case 'created_by':
-                      row.add((g.createdByName != null && g.createdByName!.trim().isNotEmpty) ? g.createdByName!.trim() : '-');
+                      row.add(cleanPdfText(g.createdByName));
                       break;
                     case 'remarks':
-                      row.add((g.remarks != null && g.remarks!.trim().isNotEmpty) ? g.remarks!.trim() : '-');
+                      row.add(cleanPdfText(g.remarks));
                       break;
                     case 'date':
-                      row.add(AppUtils.formatDate(g.createdAt));
+                      row.add(cleanPdfText(AppUtils.formatDate(g.createdAt)));
                       break;
                     default:
                       row.add('-');

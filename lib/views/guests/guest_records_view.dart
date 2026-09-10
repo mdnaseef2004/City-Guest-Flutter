@@ -721,6 +721,8 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
         createdBy: guestProvider.selectedCreatedBy,
         startDate: guestProvider.startDate,
         endDate: guestProvider.endDate,
+        donationFilter: guestProvider.selectedDonationFilter,
+        donationTo: guestProvider.selectedDonationTo,
         page: 1,
         perPage: 100000,
         isSuperAdmin: isSuperAdmin,
