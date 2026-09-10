@@ -693,10 +693,48 @@ class PdfService {
 
     final headers = ['#', ...selectedColumns.map((col) => columnHeaders[col] ?? col)];
 
+    final Map<int, pw.TableColumnWidth> columnWidths = {
+      0: const pw.FixedColumnWidth(24), // Index #
+    };
+
+    final Map<String, pw.TableColumnWidth> defaultColWidths = {
+      'name': const pw.FlexColumnWidth(2.0),
+      'phone': const pw.FlexColumnWidth(1.6),
+      'occupation': const pw.FlexColumnWidth(1.5),
+      'place': const pw.FlexColumnWidth(1.8),
+      'district': const pw.FlexColumnWidth(1.4),
+      'state': const pw.FlexColumnWidth(1.3),
+      'country': const pw.FlexColumnWidth(1.3),
+      'purpose': const pw.FlexColumnWidth(2.2),
+      'donation': const pw.FlexColumnWidth(1.4),
+      'receipt': const pw.FlexColumnWidth(1.3),
+      'donation_to': const pw.FlexColumnWidth(1.6),
+      'handled_by': const pw.FlexColumnWidth(1.5),
+      'created_by': const pw.FlexColumnWidth(1.5),
+      'remarks': const pw.FlexColumnWidth(2.8),
+      'date': const pw.FlexColumnWidth(1.4),
+    };
+
+    final Map<int, pw.Alignment> cellAlignments = {
+      0: pw.Alignment.center,
+    };
+
+    for (int i = 0; i < selectedColumns.length; i++) {
+      final colKey = selectedColumns[i];
+      columnWidths[i + 1] = defaultColWidths[colKey] ?? const pw.FlexColumnWidth(1.5);
+      if (colKey == 'donation') {
+        cellAlignments[i + 1] = pw.Alignment.centerRight;
+      } else if (colKey == 'phone' || colKey == 'date' || colKey == 'receipt' || colKey == 'state' || colKey == 'country') {
+        cellAlignments[i + 1] = pw.Alignment.center;
+      } else {
+        cellAlignments[i + 1] = pw.Alignment.centerLeft;
+      }
+    }
+
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4.landscape,
-        margin: const pw.EdgeInsets.all(24),
+        margin: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 20),
         header: (pw.Context context) {
           return pw.Column(
             children: [
@@ -704,7 +742,7 @@ class PdfService {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   if (logoImage != null)
-                    pw.Image(logoImage, height: 32, fit: pw.BoxFit.contain)
+                    pw.Image(logoImage, height: 34, fit: pw.BoxFit.contain)
                   else
                     pw.Text(
                       'MARKAZ KNOWLEDGE CITY',
@@ -726,8 +764,8 @@ class PdfService {
                 ],
               ),
               pw.SizedBox(height: 6),
-              pw.Divider(thickness: 1, color: primaryColor),
-              pw.SizedBox(height: 8),
+              pw.Divider(thickness: 1.2, color: primaryColor),
+              pw.SizedBox(height: 6),
             ],
           );
         },
@@ -737,8 +775,8 @@ class PdfService {
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text('Generated On: $todayStr | Total Records: ${guests.length} | Total Donations: ${formatPdfCurrency(totalDonations)}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+                pw.Text('Generated On: $todayStr | Total Records: ${guests.length} | Total Donations: ${formatPdfCurrency(totalDonations)}', style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey600)),
+                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: primaryColor)),
               ],
             ),
           );
@@ -747,6 +785,10 @@ class PdfService {
           return [
             pw.TableHelper.fromTextArray(
               headers: headers,
+              columnWidths: columnWidths,
+              cellAlignments: cellAlignments,
+              cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              headerPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
               data: guests.asMap().entries.map((e) {
                 final idx = e.key + 1;
                 final g = e.value;
@@ -808,7 +850,6 @@ class PdfService {
               headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.white, fontSize: 8),
               headerDecoration: pw.BoxDecoration(color: primaryColor),
               rowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
-              cellAlignment: pw.Alignment.centerLeft,
               cellStyle: const pw.TextStyle(fontSize: 7.5),
               border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
             ),
