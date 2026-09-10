@@ -234,6 +234,7 @@ class GuestService {
     String? state,
     String? country,
     String? purpose,
+    String? occupation,
     dynamic createdBy,
     dynamic handledBy,
     String? startDate,
@@ -274,6 +275,7 @@ class GuestService {
     if (state != null && state.isNotEmpty) query = query.eq('state', state);
     if (country != null && country.isNotEmpty) query = query.eq('country', country);
     if (purpose != null && purpose.isNotEmpty) query = query.eq('purpose', purpose);
+    if (occupation != null && occupation.isNotEmpty) query = query.eq('occupation', occupation);
     if (donationTo != null && donationTo.isNotEmpty) query = query.eq('donation_to', donationTo);
     if (startDate != null && startDate.isNotEmpty) query = query.gte('created_at', '${startDate}T00:00:00.000Z');
     if (endDate != null && endDate.isNotEmpty) query = query.lte('created_at', '${endDate}T23:59:59.999Z');
@@ -320,6 +322,16 @@ class GuestService {
     if (!isSuperAdmin && user != null) query = query.eq('created_by', user.id);
     final data = await query;
     final set = (data as List).map((e) => e['purpose']?.toString() ?? '').where((s) => s.isNotEmpty).toSet();
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  static Future<List<String>> getUniqueOccupations(bool isSuperAdmin) async {
+    final user = SupabaseService.currentUser;
+    dynamic query = _client.from('guest_visits').select('occupation');
+    if (!isSuperAdmin && user != null) query = query.eq('created_by', user.id);
+    final data = await query;
+    final set = (data as List).map((e) => e['occupation']?.toString() ?? '').where((s) => s.isNotEmpty).toSet();
     final list = set.toList()..sort();
     return list;
   }

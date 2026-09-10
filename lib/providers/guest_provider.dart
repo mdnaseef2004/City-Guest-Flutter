@@ -15,6 +15,7 @@ class GuestProvider extends ChangeNotifier {
   String? _selectedState;
   String? _selectedCountry;
   String? _selectedPurpose;
+  String? _selectedOccupation;
   List<String> _selectedHandledBy = [];
   List<String> _selectedCreatedBy = [];
   String? _selectedDonationFilter;
@@ -33,6 +34,7 @@ class GuestProvider extends ChangeNotifier {
   String? get selectedState => _selectedState;
   String? get selectedCountry => _selectedCountry;
   String? get selectedPurpose => _selectedPurpose;
+  String? get selectedOccupation => _selectedOccupation;
   List<String> get selectedHandledBy => _selectedHandledBy;
   List<String> get selectedCreatedBy => _selectedCreatedBy;
   String? get selectedDonationFilter => _selectedDonationFilter;
@@ -76,6 +78,12 @@ class GuestProvider extends ChangeNotifier {
     fetchGuests(isSuperAdmin);
   }
 
+  void setFilterOccupation(String? occ, bool isSuperAdmin) {
+    _selectedOccupation = occ;
+    _currentPage = 1;
+    fetchGuests(isSuperAdmin);
+  }
+
   void setFilterHandledBy(List<String> h, bool isSuperAdmin) {
     _selectedHandledBy = h;
     _currentPage = 1;
@@ -114,6 +122,7 @@ class GuestProvider extends ChangeNotifier {
     _selectedState = null;
     _selectedCountry = null;
     _selectedPurpose = null;
+    _selectedOccupation = null;
     _selectedHandledBy = [];
     _selectedCreatedBy = [];
     _selectedDonationFilter = null;
@@ -137,6 +146,7 @@ class GuestProvider extends ChangeNotifier {
         state: _selectedState,
         country: _selectedCountry,
         purpose: _selectedPurpose,
+        occupation: _selectedOccupation,
         handledBy: _selectedHandledBy,
         createdBy: _selectedCreatedBy,
         donationFilter: _selectedDonationFilter,

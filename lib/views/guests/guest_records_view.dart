@@ -47,6 +47,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
 
   List<String> _uniquePlaces = [];
   List<String> _uniquePurposes = [];
+  List<String> _uniqueOccupations = [];
   List<Profile> _adminUsers = [];
   String? _selectedQuickFilter;
   String? _selectedMonthYearKey;
@@ -145,11 +146,13 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
     try {
       final places = await GuestService.getUniquePlaces(isSuperAdmin);
       final purposes = await GuestService.getUniquePurposes(isSuperAdmin);
+      final occupations = await GuestService.getUniqueOccupations(isSuperAdmin);
       final users = await SupabaseService.getUsers();
       if (mounted) {
         setState(() {
           _uniquePlaces = places;
           _uniquePurposes = purposes;
+          _uniqueOccupations = occupations;
           _adminUsers = users;
         });
       }
@@ -683,6 +686,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
         state: guestProvider.selectedState,
         country: guestProvider.selectedCountry,
         purpose: guestProvider.selectedPurpose,
+        occupation: guestProvider.selectedOccupation,
         handledBy: guestProvider.selectedHandledBy,
         createdBy: guestProvider.selectedCreatedBy,
         startDate: guestProvider.startDate,
@@ -1159,6 +1163,15 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                               items: _uniquePurposes,
                               width: calcWidth,
                               onChanged: (val) => guestProvider.setFilterPurpose(val, isSuperAdmin),
+                            ),
+
+                            // Occupation Dropdown
+                            _buildFilterDropdown(
+                              hint: 'All Occupations',
+                              value: guestProvider.selectedOccupation,
+                              items: _uniqueOccupations,
+                              width: calcWidth,
+                              onChanged: (val) => guestProvider.setFilterOccupation(val, isSuperAdmin),
                             ),
 
                             // Handled By Multi-Select Dropdown
