@@ -1159,6 +1159,15 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                               onChanged: (val) => guestProvider.setFilterPlace(val, isSuperAdmin),
                             ),
 
+                            // Occupation Dropdown
+                            _buildFilterDropdown(
+                              hint: 'All Occupations',
+                              value: guestProvider.selectedOccupation,
+                              items: AppConstants.occupationOptions,
+                              width: calcWidth,
+                              onChanged: (val) => guestProvider.setFilterOccupation(val, isSuperAdmin),
+                            ),
+
                             // District Dropdown
                             _buildFilterDropdown(
                               hint: 'All Districts',
@@ -1193,15 +1202,6 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                               items: _uniquePurposes,
                               width: calcWidth,
                               onChanged: (val) => guestProvider.setFilterPurpose(val, isSuperAdmin),
-                            ),
-
-                            // Occupation Dropdown
-                            _buildFilterDropdown(
-                              hint: 'All Occupations',
-                              value: guestProvider.selectedOccupation,
-                              items: _uniqueOccupations,
-                              width: calcWidth,
-                              onChanged: (val) => guestProvider.setFilterOccupation(val, isSuperAdmin),
                             ),
 
                             // Handled By Multi-Select Dropdown
