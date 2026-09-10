@@ -34,6 +34,19 @@ class AppConstants {
     'Thailand', 'Turkey', 'United Arab Emirates', 'United Kingdom', 'United States', 'Yemen'
   ];
 
+  // Occupation Options
+  static const List<String> occupationOptions = [
+    'Business',
+    'Government Service',
+    'Private Job',
+    'Professional / Doctor / Lawyer / Engineer',
+    'Student',
+    'Self Employed',
+    'Social Worker / Politician',
+    'Retired',
+    'Others',
+  ];
+
   // Comprehensive Districts mapping for Indian States & Union Territories
   static const Map<String, List<String>> districtsByState = {
     'Kerala': [

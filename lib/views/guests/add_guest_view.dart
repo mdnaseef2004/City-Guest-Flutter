@@ -26,6 +26,7 @@ class _AddGuestViewState extends State<AddGuestView> {
   final _guestNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _occupationController = TextEditingController();
+  final _customOccupationController = TextEditingController();
   final _createdAtDateController = TextEditingController();
   final _placeController = TextEditingController();
   final _districtController = TextEditingController();
@@ -40,6 +41,7 @@ class _AddGuestViewState extends State<AddGuestView> {
   String? _selectedState;
   String? _selectedCountry;
   String? _selectedDonationTo;
+  String? _selectedOccupation;
   bool _isInternational = false;
   File? _guestPhoto;
   bool _isSaving = false;
@@ -70,6 +72,7 @@ class _AddGuestViewState extends State<AddGuestView> {
     _guestNameController.dispose();
     _phoneController.dispose();
     _occupationController.dispose();
+    _customOccupationController.dispose();
     _createdAtDateController.dispose();
     _placeController.dispose();
     _districtController.dispose();
@@ -170,11 +173,14 @@ class _AddGuestViewState extends State<AddGuestView> {
       final finalDonationTo = _selectedDonationTo == 'Others'
           ? (_customDonationToController.text.trim().isNotEmpty ? _customDonationToController.text.trim() : 'Others')
           : _selectedDonationTo;
+      final finalOccupation = _selectedOccupation == 'Others'
+          ? (_customOccupationController.text.trim().isNotEmpty ? _customOccupationController.text.trim() : 'Others')
+          : (_selectedOccupation ?? _occupationController.text.trim());
 
       await GuestService.addGuest(
         guestName: savedName,
         phoneNumber: savedPhone,
-        occupation: _occupationController.text.trim(),
+        occupation: finalOccupation,
         photoUrl: photoUrl,
         place: _placeController.text.trim(),
         district: _districtController.text.trim(),
@@ -310,13 +316,32 @@ class _AddGuestViewState extends State<AddGuestView> {
               ),
               const SizedBox(height: 16),
 
-              TextFormField(
-                controller: _occupationController,
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: AppConstants.occupationOptions.contains(_selectedOccupation) ? _selectedOccupation : null,
                 decoration: const InputDecoration(
                   labelText: 'Occupation / Profession',
                   prefixIcon: Icon(Icons.work_outline),
                 ),
+                items: AppConstants.occupationOptions
+                    .map((opt) => DropdownMenuItem(
+                          value: opt,
+                          child: Text(opt, overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (val) => setState(() => _selectedOccupation = val),
               ),
+              if (_selectedOccupation == 'Others') ...[
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _customOccupationController,
+                  decoration: const InputDecoration(
+                    labelText: 'Specify Occupation / Profession *',
+                    prefixIcon: Icon(Icons.edit_note_outlined),
+                  ),
+                  validator: (v) => _selectedOccupation == 'Others' && (v == null || v.trim().isEmpty) ? 'Required' : null,
+                ),
+              ],
               const SizedBox(height: 16),
 
               TextFormField(

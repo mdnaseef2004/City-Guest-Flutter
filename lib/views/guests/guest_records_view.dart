@@ -216,6 +216,19 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
     final nameController = TextEditingController(text: guest.guestName);
     final phoneController = TextEditingController(text: guest.phoneNumber);
     final occupationController = TextEditingController(text: guest.occupation ?? '');
+    
+    String? selectedOccupationOpt;
+    String initialCustOcc = '';
+    if (guest.occupation != null && guest.occupation!.isNotEmpty) {
+      if (AppConstants.occupationOptions.contains(guest.occupation)) {
+        selectedOccupationOpt = guest.occupation;
+      } else {
+        selectedOccupationOpt = 'Others';
+        initialCustOcc = guest.occupation!;
+      }
+    }
+    final customOccupationController = TextEditingController(text: initialCustOcc);
+
     final createdAtDateController = TextEditingController(text: guest.createdAt.toString().substring(0, 10));
     final placeController = TextEditingController(text: guest.place);
     final districtController = TextEditingController(text: guest.district);
@@ -266,7 +279,20 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                       const SizedBox(height: 12),
                       TextField(controller: phoneController, decoration: const InputDecoration(labelText: 'Phone Number *', prefixIcon: Icon(Icons.phone_outlined))),
                       const SizedBox(height: 12),
-                      TextField(controller: occupationController, decoration: const InputDecoration(labelText: 'Occupation / Profession', prefixIcon: Icon(Icons.work_outline))),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        value: selectedOccupationOpt,
+                        decoration: const InputDecoration(labelText: 'Occupation / Profession', prefixIcon: Icon(Icons.work_outline)),
+                        items: AppConstants.occupationOptions.map((opt) => DropdownMenuItem(value: opt, child: Text(opt, overflow: TextOverflow.ellipsis))).toList(),
+                        onChanged: (val) => setDialogState(() => selectedOccupationOpt = val),
+                      ),
+                      if (selectedOccupationOpt == 'Others') ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: customOccupationController,
+                          decoration: const InputDecoration(labelText: 'Specify Occupation / Profession *', prefixIcon: Icon(Icons.edit_note_outlined)),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       TextField(controller: placeController, decoration: const InputDecoration(labelText: 'Address / Place *', prefixIcon: Icon(Icons.location_on_outlined))),
                       const SizedBox(height: 12),
@@ -465,10 +491,14 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         ? (customDonationToController.text.trim().isNotEmpty ? customDonationToController.text.trim() : 'Others')
                         : selectedDonationTo;
 
-                    final updates = <String, dynamic>{
+                    final finalOccupation = selectedOccupationOpt == 'Others'
+                        ? (customOccupationController.text.trim().isNotEmpty ? customOccupationController.text.trim() : 'Others')
+                        : selectedOccupationOpt;
+
+                    final Map<String, dynamic> updates = {
                       'guest_name': nameController.text.trim(),
                       'phone_number': phoneController.text.trim(),
-                      'occupation': occupationController.text.trim().isNotEmpty ? occupationController.text.trim() : null,
+                      'occupation': finalOccupation,
                       'place': placeController.text.trim(),
                       'district': districtController.text.trim(),
                       'state': isIntl ? null : state,
