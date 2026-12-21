@@ -6,12 +6,14 @@ import 'package:provider/provider.dart';
 import '../config/constants.dart';
 import '../core/responsive_layout.dart';
 import '../providers/auth_provider.dart';
+import '../providers/guest_provider.dart';
 import '../providers/theme_provider.dart';
 import 'dashboard/dashboard_view.dart';
 import 'guests/add_guest_view.dart';
 import 'guests/guest_records_view.dart';
 import 'assignments/assignments_view.dart';
 import 'events/events_view.dart';
+import 'events/add_event_view.dart';
 import 'reports/reports_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/notification_service.dart';
@@ -27,7 +29,9 @@ class MainNavigationShell extends StatefulWidget {
 }
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
+  final GlobalKey<ScaffoldState> _mobileScaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
+  int? _hoveredNavIndex;
   RealtimeChannel? _notificationChannel;
   StreamSubscription<String?>? _notificationSelectSubscription;
 
@@ -114,10 +118,28 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     ];
   }
 
-  Widget _getSelectedView(bool isSuperAdmin) {
+  void _openGuestInRecords(Map<String, dynamic> guest, bool isSuperAdmin) {
+    final name = guest['guest_name']?.toString().trim() ?? '';
+    final phone = guest['phone_number']?.toString().trim() ?? '';
+    final query = name.isNotEmpty ? name : phone;
+    final guestProvider = Provider.of<GuestProvider>(context, listen: false);
+    if (query.isNotEmpty) {
+      guestProvider.focusGuestRecord(query, isSuperAdmin);
+    }
+    setState(() => _selectedIndex = 2);
+  }
+
+  Widget _getSelectedView(bool isSuperAdmin, List<NavItem> navItems) {
     switch (_selectedIndex) {
       case 0:
-        return const DashboardView();
+        return DashboardView(
+          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+          onOpenNotifications: () {
+            final notifIndex = isSuperAdmin ? 7 : 6;
+            setState(() => _selectedIndex = notifIndex);
+          },
+          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin),
+        );
       case 1:
         return const AddGuestView();
       case 2:
@@ -133,7 +155,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       case 7:
         return const NotificationsView();
       default:
-        return const DashboardView();
+        return DashboardView(
+          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+          onOpenNotifications: () {
+            final notifIndex = isSuperAdmin ? 7 : 6;
+            setState(() => _selectedIndex = notifIndex);
+          },
+          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin),
+        );
     }
   }
 
@@ -150,201 +179,171 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     }
 
     final hasProfilePic = profile?.profilePicture != null && profile!.profilePicture!.trim().isNotEmpty;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final warmCanvas = isDark ? const Color(0xFF111214) : const Color(0xFFFAF8F5);
+    final sidebarBg = isDark ? const Color(0xFF16171A) : Colors.white;
+    final warmTile = isDark ? const Color(0xFF26282E) : const Color(0xFFF1EDE6);
+    final warmBorder = isDark ? const Color(0xFF2D2F36) : const Color(0xFFEDE9E1);
+    final charcoalText = isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B);
+    final mutedText = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
 
-    return Scaffold(
-      body: ResponsiveLayout(
-        // Mobile Layout: Screen View + Forest Emerald Green Navigation Drawer & Liquid Floating Bottom Navigation Bar
-        mobile: Scaffold(
-          resizeToAvoidBottomInset: true,
-          appBar: AppBar(
-            backgroundColor: const Color(0xFF064E3B),
-            foregroundColor: Colors.white,
-            elevation: 2,
-            iconTheme: const IconThemeData(color: Colors.white),
-            title: Text(
-              navItems[_selectedIndex].title,
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w900, fontSize: 21, letterSpacing: 0.4, color: Colors.white),
+    Widget buildSquircleLimeAvatar({required double size, required double radius}) {
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            padding: const EdgeInsets.all(2.2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              gradient: const LinearGradient(
+                colors: [Color(0xFFA3E635), Color(0xFF22C55E)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
             ),
-            actions: [
-              // Theme Mode Selector Toggle Button (System / Light / Dark)
-              Consumer<ThemeProvider>(
-                builder: (context, themeProvider, _) {
-                  IconData themeIcon;
-                  String themeTooltip;
-                  if (themeProvider.themeMode == ThemeMode.dark) {
-                    themeIcon = Icons.dark_mode_rounded;
-                    themeTooltip = 'Theme: Dark';
-                  } else if (themeProvider.themeMode == ThemeMode.light) {
-                    themeIcon = Icons.light_mode_rounded;
-                    themeTooltip = 'Theme: Light';
-                  } else {
-                    themeIcon = Icons.brightness_auto_rounded;
-                    themeTooltip = 'Theme: System';
-                  }
-                  return IconButton(
-                    icon: Icon(themeIcon, color: Colors.white, size: 22),
-                    tooltip: themeTooltip,
-                    onPressed: () {
-                      if (themeProvider.themeMode == ThemeMode.system) {
-                        themeProvider.setThemeMode(ThemeMode.light);
-                      } else if (themeProvider.themeMode == ThemeMode.light) {
-                        themeProvider.setThemeMode(ThemeMode.dark);
-                      } else {
-                        themeProvider.setThemeMode(ThemeMode.system);
-                      }
-                    },
-                  );
-                },
+            child: Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                color: sidebarBg,
+                borderRadius: BorderRadius.circular(radius - 2),
               ),
-              // Top Bar Notification Button
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 24),
-                    tooltip: 'Notifications',
-                    onPressed: () {
-                      final notifIndex = isSuperAdmin ? 7 : 6;
-                      setState(() => _selectedIndex = notifIndex);
-                    },
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFEF4444),
-                        shape: BoxShape.circle,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius - 3.5),
+                child: hasProfilePic
+                    ? Image.network(
+                        profile.profilePicture!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            profile.name.isNotEmpty ? profile.name[0].toUpperCase() : 'U',
+                            style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 16),
+                          ),
+                        ),
+                      )
+                    : Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          profile?.name.isNotEmpty == true ? profile!.name[0].toUpperCase() : 'U',
+                          style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 16),
+                        ),
                       ),
-                    ),
-                  ),
-                ],
               ),
-              const SizedBox(width: 8),
-            ],
+            ),
           ),
-          drawer: Drawer(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                DrawerHeader(
-                  margin: EdgeInsets.zero,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF064E3B), Color(0xFF022C22)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+          Positioned(
+            top: -2,
+            right: -2,
+            child: Container(
+              width: 11,
+              height: 11,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981),
+                shape: BoxShape.circle,
+                border: Border.all(color: sidebarBg, width: 2),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final Widget mobileTabletShell = QuickActionScope(
+      onOpenQuickActions: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+      child: Scaffold(
+        key: _mobileScaffoldKey,
+        resizeToAvoidBottomInset: true,
+        appBar: null,
+        drawer: Drawer(
+            backgroundColor: sidebarBg,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  // Warm Minimalist Drawer Header
+                  Container(
+                    margin: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: warmTile,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: warmBorder),
                     ),
-                  ),
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        // City Guest Logo Container
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.15),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: warmBorder),
                           ),
                           child: Image.asset(
                             'assets/full_mkc_logo.png',
-                            height: 38,
+                            height: 36,
                             fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) => const Icon(
+                            errorBuilder: (context, error, stackTrace) => Icon(
                               Icons.apartment_rounded,
-                              color: Color(0xFF059669),
+                              color: charcoalText,
                               size: 26,
                             ),
                           ),
                         ),
                         const SizedBox(height: 14),
-
-                        // Prominent Big Profile Avatar with Name & Email
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(2.5),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFF10B981), Color(0xFFA7F3D0)],
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.25),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: CircleAvatar(
-                                radius: 28,
-                                backgroundColor: Colors.white,
-                                backgroundImage: hasProfilePic ? NetworkImage(profile.profilePicture!) : null,
-                                child: !hasProfilePic
-                                    ? Text(
-                                        profile?.name.isNotEmpty == true ? profile!.name[0].toUpperCase() : 'U',
-                                        style: const TextStyle(
-                                          color: Color(0xFF059669),
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 22,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
+                            buildSquircleLimeAvatar(size: 48, radius: 15),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
                                     profile?.name ?? 'User',
-                                    style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.bold,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontWeight: FontWeight.w700,
                                       fontSize: 15,
-                                      color: Colors.white,
+                                      color: charcoalText,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
                                     profile?.email ?? '',
-                                    style: GoogleFonts.poppins(
-                                      color: const Color(0xFFA7F3D0),
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: mutedText,
                                       fontSize: 11,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 5),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981).withValues(alpha: 0.25),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFF10B981), width: 0.8),
+                                      color: isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5),
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
                                       isSuperAdmin ? 'Super Admin' : 'Sub Admin',
-                                      style: GoogleFonts.poppins(
-                                        color: const Color(0xFFA7F3D0),
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857),
                                         fontSize: 10,
-                                        fontWeight: FontWeight.bold,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                   ),
@@ -356,92 +355,106 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       ],
                     ),
                   ),
-                ),
-                for (int i = 0; i < navItems.length; i++)
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                    decoration: _selectedIndex == i
-                        ? BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF10B981), Color(0xFF059669)],
-                            ),
-                            borderRadius: BorderRadius.circular(10),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x3010B981),
-                                blurRadius: 6,
-                                offset: Offset(0, 2),
+
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      children: [
+                        for (int i = 0; i < navItems.length; i++)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 4),
+                            decoration: _selectedIndex == i
+                                ? BoxDecoration(
+                                    color: charcoalText,
+                                    borderRadius: BorderRadius.circular(14),
+                                  )
+                                : null,
+                            child: ListTile(
+                              dense: true,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              leading: Icon(
+                                _selectedIndex == i ? navItems[i].activeIcon : navItems[i].icon,
+                                color: _selectedIndex == i ? sidebarBg : mutedText,
                               ),
-                            ],
-                          )
-                        : null,
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(
-                        _selectedIndex == i ? navItems[i].activeIcon : navItems[i].icon,
-                        color: _selectedIndex == i ? Colors.white : const Color(0xFF10B981),
-                      ),
-                      title: Text(
-                        navItems[i].title,
-                        style: TextStyle(
-                          fontWeight: _selectedIndex == i ? FontWeight.bold : FontWeight.w500,
-                          color: _selectedIndex == i ? Colors.white : Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                      selected: _selectedIndex == i,
-                      onTap: () {
-                        Navigator.pop(context);
-                        setState(() => _selectedIndex = i);
-                      },
+                              title: Text(
+                                navItems[i].title,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontWeight: _selectedIndex == i ? FontWeight.w700 : FontWeight.w600,
+                                  color: _selectedIndex == i ? sidebarBg : charcoalText,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              trailing: _selectedIndex == i
+                                  ? Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF84CC16),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    )
+                                  : null,
+                              selected: _selectedIndex == i,
+                              onTap: () {
+                                Navigator.pop(context);
+                                setState(() => _selectedIndex = i);
+                              },
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                const Divider(),
-                Consumer<ThemeProvider>(
-                  builder: (context, themeProvider, _) {
-                    String label = 'Theme Mode: System';
-                    IconData icon = Icons.brightness_auto_rounded;
-                    if (themeProvider.themeMode == ThemeMode.dark) {
-                      label = 'Theme Mode: Dark';
-                      icon = Icons.dark_mode_rounded;
-                    } else if (themeProvider.themeMode == ThemeMode.light) {
-                      label = 'Theme Mode: Light';
-                      icon = Icons.light_mode_rounded;
-                    }
-                    return ListTile(
-                      dense: true,
-                      leading: Icon(icon, color: const Color(0xFF10B981)),
-                      title: Text(
-                        label,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
+
+                  Divider(height: 1, color: warmBorder),
+                  Consumer<ThemeProvider>(
+                    builder: (context, themeProvider, _) {
+                      String label = 'Theme Mode: System';
+                      IconData icon = Icons.brightness_auto_rounded;
+                      if (themeProvider.themeMode == ThemeMode.dark) {
+                        label = 'Theme Mode: Dark';
+                        icon = Icons.dark_mode_rounded;
+                      } else if (themeProvider.themeMode == ThemeMode.light) {
+                        label = 'Theme Mode: Light';
+                        icon = Icons.light_mode_rounded;
+                      }
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(icon, color: charcoalText),
+                        title: Text(
+                          label,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w600,
+                            color: charcoalText,
+                            fontSize: 13,
+                          ),
                         ),
-                      ),
-                      trailing: const Icon(Icons.swap_horiz_rounded, size: 18),
-                      onTap: () {
-                        if (themeProvider.themeMode == ThemeMode.system) {
-                          themeProvider.setThemeMode(ThemeMode.light);
-                        } else if (themeProvider.themeMode == ThemeMode.light) {
-                          themeProvider.setThemeMode(ThemeMode.dark);
-                        } else {
-                          themeProvider.setThemeMode(ThemeMode.system);
-                        }
-                      },
-                    );
-                  },
-                ),
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.logout, color: AppColors.danger),
-                  title: const Text('Sign Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
-                  onTap: () => authProvider.signOut(),
-                ),
-              ],
+                        trailing: Icon(Icons.swap_horiz_rounded, size: 18, color: mutedText),
+                        onTap: () {
+                          if (themeProvider.themeMode == ThemeMode.system) {
+                            themeProvider.setThemeMode(ThemeMode.light);
+                          } else if (themeProvider.themeMode == ThemeMode.light) {
+                            themeProvider.setThemeMode(ThemeMode.dark);
+                          } else {
+                            themeProvider.setThemeMode(ThemeMode.system);
+                          }
+                        },
+                      );
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.logout_rounded, color: AppColors.danger),
+                    title: const Text('Sign Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
+                    onTap: () => authProvider.signOut(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
           ),
           extendBody: true,
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
+            duration: const Duration(milliseconds: 280),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             transitionBuilder: (Widget child, Animation<double> animation) {
@@ -449,7 +462,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 opacity: animation,
                 child: SlideTransition(
                   position: Tween<Offset>(
-                    begin: const Offset(0.0, 0.02),
+                    begin: const Offset(0.0, 0.015),
                     end: Offset.zero,
                   ).animate(animation),
                   child: child,
@@ -458,183 +471,217 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             },
             child: KeyedSubtree(
               key: ValueKey<int>(_selectedIndex),
-              child: _getSelectedView(isSuperAdmin),
+              child: _getSelectedView(isSuperAdmin, navItems),
             ),
           ),
           bottomNavigationBar: _buildLiquidBottomNavBar(navItems),
         ),
+      );
 
-        // Desktop & Tablet Layout: Sidebar Navigation Panel (Forest Emerald Green Gradient)
+    return Scaffold(
+      body: ResponsiveLayout(
+        // Mobile & Tablet Layout: No top shell bar, floating bottom bar + Quick Action button
+        mobile: mobileTabletShell,
+        tablet: mobileTabletShell,
+
+        // Desktop Layout: Warm Minimalist Sidebar matching Dashboard
         desktop: Row(
           children: [
             Container(
-              width: 260,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF064E3B), Color(0xFF022C22)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
+              width: 264,
+              decoration: BoxDecoration(
+                color: sidebarBg,
                 border: Border(
-                  right: BorderSide(color: Color(0xFF059669), width: 1),
+                  right: BorderSide(color: warmBorder, width: 1),
                 ),
               ),
               child: Column(
                 children: [
-                  // Full Size MKC Logo Header
+                  // MKC Brand Header
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                    padding: const EdgeInsets.fromLTRB(18, 24, 18, 18),
                     alignment: Alignment.center,
                     child: Column(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x30022C22),
-                                blurRadius: 8,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
+                            color: warmCanvas,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: warmBorder),
                           ),
-                          child: Image.asset(
-                            'assets/full_mkc_logo.png',
-                            height: 45,
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) => const Icon(
-                              Icons.apartment_rounded,
-                              color: Color(0xFF059669),
-                              size: 28,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Image.asset(
+                              'assets/full_mkc_logo.png',
+                              height: 42,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) => Icon(
+                                Icons.apartment_rounded,
+                                color: charcoalText,
+                                size: 28,
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 12),
                         Text(
                           AppConstants.appName,
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.bold,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w800,
                             fontSize: 18,
-                            color: Colors.white,
+                            letterSpacing: -0.3,
+                            color: charcoalText,
                           ),
                         ),
-                        Text(
-                          isSuperAdmin ? 'Super Admin' : 'Sub Admin',
-                          style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            color: const Color(0xFFA7F3D0),
-                            fontWeight: FontWeight.w600,
+                        const SizedBox(height: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isSuperAdmin ? 'Super Admin' : 'Sub Admin',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11,
+                              color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857),
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
 
+                  Divider(height: 1, color: warmBorder),
+
                   // Navigation Links List
                   Expanded(
                     child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
                       itemCount: navItems.length,
                       itemBuilder: (context, index) {
                         final item = navItems[index];
                         final isSelected = _selectedIndex == index;
+                        final isHovered = _hoveredNavIndex == index;
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          decoration: isSelected
-                              ? BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [Color(0xFF10B981), Color(0xFF059669)],
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x4010B981),
-                                      blurRadius: 8,
-                                      offset: Offset(0, 3),
-                                    ),
-                                  ],
-                                )
-                              : null,
-                          child: ListTile(
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            leading: Icon(
-                              isSelected ? item.activeIcon : item.icon,
-                              color: isSelected ? Colors.white : const Color(0xFFA7F3D0),
+                        return MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          onEnter: (_) => setState(() => _hoveredNavIndex = index),
+                          onExit: (_) => setState(() => _hoveredNavIndex = null),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeOutCubic,
+                            margin: const EdgeInsets.only(bottom: 5),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? charcoalText
+                                  : (isHovered ? warmTile : Colors.transparent),
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            title: Text(
-                              item.title,
-                              style: GoogleFonts.poppins(
-                                color: isSelected ? Colors.white : const Color(0xFFA7F3D0),
-                                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                                fontSize: 15,
-                                letterSpacing: 0.3,
+                            child: ListTile(
+                              dense: true,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              leading: Icon(
+                                isSelected ? item.activeIcon : item.icon,
+                                size: 20,
+                                color: isSelected
+                                    ? sidebarBg
+                                    : (isHovered ? charcoalText : mutedText),
                               ),
+                              title: Text(
+                                item.title,
+                                style: GoogleFonts.plusJakartaSans(
+                                  color: isSelected
+                                      ? sidebarBg
+                                      : (isHovered ? charcoalText : (isDark ? const Color(0xFFD4D4D8) : const Color(0xFF3F3F46))),
+                                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              trailing: isSelected
+                                  ? Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF84CC16),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    )
+                                  : null,
+                              onTap: () => setState(() => _selectedIndex = index),
                             ),
-                            onTap: () => setState(() => _selectedIndex = index),
                           ),
                         );
                       },
                     ),
                   ),
 
-                  // User Info Footer with Admin Profile Picture
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0x30000000),
-                      border: Border(
-                        top: BorderSide(color: const Color(0xFF059669).withValues(alpha: 0.3), width: 1),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: const Color(0xFF10B981),
-                          backgroundImage: hasProfilePic ? NetworkImage(profile.profilePicture!) : null,
-                          child: !hasProfilePic
-                              ? Text(
-                                  profile?.name.isNotEmpty == true ? profile!.name[0].toUpperCase() : 'U',
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                )
-                              : null,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  // Log Out Footer Button
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Material(
+                      color: isDark ? AppColors.darkSoftTile : const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        onTap: () => authProvider.signOut(),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark
+                                  ? const Color(0xFFEF4444).withValues(alpha: 0.3)
+                                  : const Color(0xFFFECACA),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
+                              const Icon(Icons.logout_rounded, size: 19, color: Color(0xFFEF4444)),
+                              const SizedBox(width: 8),
                               Text(
-                                profile?.name ?? 'User',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                profile?.email ?? '',
-                                style: const TextStyle(fontSize: 11, color: Color(0xFFA7F3D0)),
-                                overflow: TextOverflow.ellipsis,
+                                'Log Out',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: const Color(0xFFEF4444),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.logout_rounded, size: 20, color: Color(0xFFF87171)),
-                          onPressed: () => authProvider.signOut(),
-                          tooltip: 'Logout',
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
 
-            // Main Content Body Area
+            // Main Content Body Area with Smooth Page Transition
             Expanded(
-              child: _getSelectedView(isSuperAdmin),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 240),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: child,
+                  );
+                },
+                child: KeyedSubtree(
+                  key: ValueKey<int>(_selectedIndex),
+                  child: _getSelectedView(isSuperAdmin, navItems),
+                ),
+              ),
             ),
           ],
         ),
@@ -649,127 +696,395 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Map of top primary 4 tabs for mobile bottom bar
+    final charcoalText = isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B);
+    final warmBorder = isDark ? const Color(0xFF2D2F36) : const Color(0xFFEDE9E1);
     final List<int> mobileIndices = [0, 1, 2, 5]; // Dashboard, Add Guest, Records, Reports
 
     int activeIndex = mobileIndices.indexOf(_selectedIndex);
     if (activeIndex == -1) {
-      activeIndex = 0; // default indicator position for overflow screens
+      activeIndex = 0;
     }
 
-    return Container(
-      margin: const EdgeInsets.only(left: 20, right: 20, bottom: 18, top: 4),
-      height: 60,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: isDark
-                    ? [
-                        const Color(0xFF1E293B).withValues(alpha: 0.82),
-                        const Color(0xFF0F172A).withValues(alpha: 0.78),
-                      ]
-                    : [
-                        Colors.white.withValues(alpha: 0.82),
-                        const Color(0xFFD1FAE5).withValues(alpha: 0.72),
-                      ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF334155).withValues(alpha: 0.8)
-                    : const Color(0xFF10B981).withValues(alpha: 0.4),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isDark
-                      ? const Color(0x60000000)
-                      : const Color(0x3510B981),
-                  blurRadius: 20,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: Stack(
-                children: [
-                  // Smooth Gliding Liquid Indicator Pill Background (Icon-only proportion)
-                  AnimatedAlign(
-                    duration: const Duration(milliseconds: 320),
-                    curve: Curves.easeOutBack,
-                    alignment: Alignment(-1.0 + (activeIndex * (2.0 / 3.0)), 0.0),
-                    child: FractionallySizedBox(
-                      widthFactor: 0.23,
-                      heightFactor: 1.0,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF047857), Color(0xFF065F46)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x50047857),
-                              blurRadius: 10,
-                              offset: Offset(0, 4),
-                            ),
+    return Center(
+      heightFactor: 1.0,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Container(
+          margin: const EdgeInsets.only(left: 20, right: 20, bottom: 18, top: 4),
+          height: 60,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(32),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: isDark
+                        ? [
+                            const Color(0xFF1B1C20).withValues(alpha: 0.90),
+                            const Color(0xFF111214).withValues(alpha: 0.88),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.92),
+                            const Color(0xFFFAF8F5).withValues(alpha: 0.88),
                           ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(
+                    color: warmBorder,
+                    width: 1.4,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08),
+                      blurRadius: 20,
+                      spreadRadius: 1,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: Stack(
+                    children: [
+                      // Smooth Gliding Pill Background
+                      AnimatedAlign(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeOutBack,
+                        alignment: Alignment(-1.0 + (activeIndex * (2.0 / 3.0)), 0.0),
+                        child: FractionallySizedBox(
+                          widthFactor: 0.23,
+                          heightFactor: 1.0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: charcoalText,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.14),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
 
-                  // Interactive Pure Icon Layer (No text labels)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: List.generate(mobileIndices.length, (index) {
-                      final isSelected = activeIndex == index;
-                      final item = navItems[mobileIndices[index]];
+                      // Interactive Pure Icon Layer
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: List.generate(mobileIndices.length, (index) {
+                          final isSelected = activeIndex == index;
+                          final item = navItems[mobileIndices[index]];
 
-                      return Expanded(
-                        child: Tooltip(
-                          message: item.title,
-                          child: GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                _selectedIndex = mobileIndices[index];
-                              });
-                            },
-                            behavior: HitTestBehavior.opaque,
-                            child: Center(
-                              child: AnimatedScale(
-                                duration: const Duration(milliseconds: 200),
-                                scale: isSelected ? 1.15 : 1.0,
-                                child: Icon(
-                                  isSelected ? item.activeIcon : item.icon,
-                                  size: 24,
-                                  color: isSelected
-                                      ? Colors.white
-                                      : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF047857)),
+                          return Expanded(
+                            child: Tooltip(
+                              message: item.title,
+                              child: GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedIndex = mobileIndices[index];
+                                  });
+                                },
+                                behavior: HitTestBehavior.opaque,
+                                child: Center(
+                                  child: AnimatedScale(
+                                    duration: const Duration(milliseconds: 200),
+                                    scale: isSelected ? 1.12 : 1.0,
+                                    child: Icon(
+                                      isSelected ? item.activeIcon : item.icon,
+                                      size: 24,
+                                      color: isSelected
+                                          ? (isDark ? const Color(0xFF18181B) : Colors.white)
+                                          : (isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A)),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      );
-                    }),
+                          );
+                        }),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  void _showQuickActionsSheet(List<NavItem> navItems, bool isSuperAdmin) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final warmCanvas = isDark ? AppColors.darkBackground : AppColors.background;
+    final warmTile = isDark ? AppColors.darkSoftTile : AppColors.softTile;
+    final warmBorder = isDark ? AppColors.darkBorder : AppColors.border;
+    final charcoalText = isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+    final mutedText = isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        return Container(
+          decoration: BoxDecoration(
+            color: warmCanvas,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+            border: Border(top: BorderSide(color: warmBorder, width: 1.2)),
+          ),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: mutedText.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Quick Actions',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: charcoalText,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Consumer<ThemeProvider>(
+                          builder: (context, themeProvider, _) {
+                            IconData themeIcon = Icons.brightness_auto_rounded;
+                            String label = 'Auto';
+                            if (themeProvider.themeMode == ThemeMode.dark) {
+                              themeIcon = Icons.dark_mode_rounded;
+                              label = 'Dark';
+                            } else if (themeProvider.themeMode == ThemeMode.light) {
+                              themeIcon = Icons.light_mode_rounded;
+                              label = 'Light';
+                            }
+                            return Tooltip(
+                              message: 'Theme: $label',
+                              child: InkWell(
+                                onTap: () {
+                                  if (themeProvider.themeMode == ThemeMode.system) {
+                                    themeProvider.setThemeMode(ThemeMode.light);
+                                  } else if (themeProvider.themeMode == ThemeMode.light) {
+                                    themeProvider.setThemeMode(ThemeMode.dark);
+                                  } else {
+                                    themeProvider.setThemeMode(ThemeMode.system);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: warmTile,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: warmBorder),
+                                  ),
+                                  child: Icon(themeIcon, size: 18, color: charcoalText),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        Builder(
+                          builder: (_) {
+                            final notifIndex = isSuperAdmin ? 7 : 6;
+                            final isNotifSelected = _selectedIndex == notifIndex;
+                            return Tooltip(
+                              message: 'Notifications',
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.pop(sheetCtx);
+                                  setState(() => _selectedIndex = notifIndex);
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isNotifSelected ? charcoalText : warmTile,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isNotifSelected ? charcoalText : warmBorder,
+                                    ),
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Icon(
+                                        isNotifSelected
+                                            ? Icons.notifications_rounded
+                                            : Icons.notifications_outlined,
+                                        size: 18,
+                                        color: isNotifSelected
+                                            ? (isDark ? const Color(0xFF18181B) : Colors.white)
+                                            : charcoalText,
+                                      ),
+                                      Positioned(
+                                        top: -2,
+                                        right: -2,
+                                        child: Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: const BoxDecoration(
+                                            color: AppColors.accent,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                // Quick Create Row (Icon-only)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Tooltip(
+                        message: 'Add Guest',
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            setState(() => _selectedIndex = 1);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Tooltip(
+                        message: 'Add Event',
+                        child: ElevatedButton(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEventView()));
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDark ? AppColors.darkSoftTile : AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Icon(Icons.event_available_rounded, size: 20),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'NAVIGATE',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: mutedText,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (int i = 0; i < navItems.length; i++)
+                      if (navItems[i].title != 'Notifications')
+                        Tooltip(
+                          message: navItems[i].title,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.pop(sheetCtx);
+                              setState(() => _selectedIndex = i);
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _selectedIndex == i ? charcoalText : warmTile,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _selectedIndex == i ? charcoalText : warmBorder,
+                                ),
+                              ),
+                              child: Icon(
+                                _selectedIndex == i
+                                    ? navItems[i].activeIcon
+                                    : navItems[i].icon,
+                                size: 20,
+                                color: _selectedIndex == i
+                                    ? (isDark ? const Color(0xFF18181B) : Colors.white)
+                                    : charcoalText,
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: Tooltip(
+                    message: 'Log Out',
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(sheetCtx);
+                        authProvider.signOut();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: AppColors.danger.withValues(alpha: 0.35)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Icon(Icons.logout_rounded, size: 20, color: AppColors.danger),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

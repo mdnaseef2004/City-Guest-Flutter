@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/event_service.dart';
 
@@ -81,68 +82,93 @@ class _AddEventViewState extends State<AddEventView> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(title: const Text('Add Event')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            children: [
-              TextFormField(
-                controller: _eventNameController,
-                decoration: const InputDecoration(labelText: 'Event Name *'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1B1C20) : Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: isDark ? const Color(0xFF2D2F36) : const Color(0xFFEDE9E1)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.03),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _eventPlaceController,
-                decoration: const InputDecoration(labelText: 'Event Place *'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  children: [
+                    TextFormField(
+                      controller: _eventNameController,
+                      decoration: const InputDecoration(labelText: 'Event Name *'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _eventPlaceController,
+                      decoration: const InputDecoration(labelText: 'Event Place *'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _membersCountController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Members Count *'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _organizedByController,
+                      decoration: const InputDecoration(labelText: 'Organized By *'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Event Date *'),
+                      subtitle: Text(AppUtils.formatDate(_eventDate)),
+                      trailing: const Icon(Icons.calendar_month),
+                      onTap: () async {
+                        final date = await showDatePicker(
+                          context: context,
+                          initialDate: _eventDate,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (date != null) setState(() => _eventDate = date);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _handledByController,
+                      decoration: const InputDecoration(labelText: 'Handled By *'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _isSaving ? null : _submitForm,
+                        child: _isSaving
+                            ? const PacmanLoader.mini(width: 56, height: 20)
+                            : const Text('Save Event'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _membersCountController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Members Count *'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _organizedByController,
-                decoration: const InputDecoration(labelText: 'Organized By *'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Event Date *'),
-                subtitle: Text(AppUtils.formatDate(_eventDate)),
-                trailing: const Icon(Icons.calendar_month),
-                onTap: () async {
-                  final date = await showDatePicker(
-                    context: context,
-                    initialDate: _eventDate,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (date != null) setState(() => _eventDate = date);
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _handledByController,
-                decoration: const InputDecoration(labelText: 'Handled By *'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: _isSaving ? null : _submitForm,
-                child: _isSaving
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Save Event'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

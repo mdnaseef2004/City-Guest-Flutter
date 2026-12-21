@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../config/constants.dart';
 import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/guest_visit.dart';
 import '../../models/profile.dart';
 import '../../models/visited_place.dart';
@@ -51,6 +52,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
   List<Profile> _adminUsers = [];
   String? _selectedQuickFilter;
   String? _selectedMonthYearKey;
+  bool _isFiltersExpanded = false;
 
   List<Map<String, String>> _generateMonthYearOptions() {
     final List<Map<String, String>> options = [
@@ -105,7 +107,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         border: Border.all(
-          color: isSelected ? const Color(0xFF10B981) : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          color: isSelected ? AppColors.accent : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border),
           width: isSelected ? 1.8 : 1.2,
         ),
         borderRadius: BorderRadius.circular(8),
@@ -114,11 +116,12 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
         child: DropdownButton<String>(
           value: _selectedMonthYearKey ?? '',
           isDense: true,
+          dropdownColor: Theme.of(context).colorScheme.surface,
           icon: Icon(Icons.arrow_drop_down, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: isSelected ? AppColors.primary : Theme.of(context).colorScheme.onSurface,
+            color: isSelected ? AppColors.adaptiveAccent(context) : Theme.of(context).colorScheme.onSurface,
           ),
           onChanged: (key) => _onMonthYearSelected(key, provider, isSuperAdmin),
           items: options.map((opt) {
@@ -137,7 +140,11 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final isSuperAdmin = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
-      Provider.of<GuestProvider>(context, listen: false).fetchGuests(isSuperAdmin);
+      final guestProvider = Provider.of<GuestProvider>(context, listen: false);
+      if (guestProvider.searchQuery.isNotEmpty) {
+        _searchController.text = guestProvider.searchQuery;
+      }
+      guestProvider.fetchGuests(isSuperAdmin);
       _loadFilterOptions(isSuperAdmin);
     });
   }
@@ -853,6 +860,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('Guest Records'),
         actions: [
           IconButton(
@@ -891,15 +899,20 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                           spacing: 10,
                           runSpacing: 8,
                           children: [
-                            ElevatedButton.icon(
-                              onPressed: _importBulkData,
-                              icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                              label: const Text('Upload CSV', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            Tooltip(
+                              message: 'Upload CSV',
+                              child: InkWell(
+                                onTap: _importBulkData,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoftTile : AppColors.primary,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 20),
+                                ),
                               ),
                             ),
                             PopupMenuButton<String>(
@@ -908,7 +921,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                                 if (val == 'excel') _showColumnSelectionDialog('excel');
                                 if (val == 'csv') _showColumnSelectionDialog('csv');
                               },
-                              tooltip: 'Download Options',
+                              tooltip: 'Download Report',
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               elevation: 4,
                               itemBuilder: (ctx) => [
@@ -944,25 +957,13 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                                 ),
                               ],
                               child: Container(
-                                height: 40,
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                width: 42,
+                                height: 42,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF059669),
-                                  borderRadius: BorderRadius.circular(8),
+                                  color: AppColors.accent,
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.download_rounded, color: Colors.white, size: 18),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Download Report',
-                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                    ),
-                                    SizedBox(width: 4),
-                                    Icon(Icons.arrow_drop_down, color: Colors.white, size: 18),
-                                  ],
-                                ),
+                                child: const Icon(Icons.download_rounded, color: Colors.white, size: 20),
                               ),
                             ),
                           ],
@@ -990,33 +991,35 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         ],
                       ),
 
-                      // Top Right Action Buttons: Upload CSV & Download Report Dropdown (Excel, PDF, CSV)
+                      // Top Right Icon-Only Action Buttons: Upload CSV & Download Report Dropdown
                       Wrap(
-                        spacing: 12,
+                        spacing: 10,
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          // Upload Option Button
-                          ElevatedButton.icon(
-                            onPressed: _importBulkData,
-                            icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                            label: const Text('Upload CSV', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          Tooltip(
+                            message: 'Upload CSV',
+                            child: InkWell(
+                              onTap: _importBulkData,
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoftTile : AppColors.primary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 20),
+                              ),
                             ),
                           ),
-
-                          // Single Download Report Option Dropdown Button (Includes Excel, PDF, CSV)
                           PopupMenuButton<String>(
                             onSelected: (val) {
                               if (val == 'pdf') _showColumnSelectionDialog('pdf');
                               if (val == 'excel') _showColumnSelectionDialog('excel');
                               if (val == 'csv') _showColumnSelectionDialog('csv');
                             },
-                            tooltip: 'Download Options',
+                            tooltip: 'Download Report',
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             elevation: 4,
                             itemBuilder: (ctx) => [
@@ -1052,25 +1055,13 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                               ),
                             ],
                             child: Container(
+                              width: 42,
                               height: 42,
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF059669),
-                                borderRadius: BorderRadius.circular(8),
+                                color: AppColors.accent,
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.download_rounded, color: Colors.white, size: 18),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Download Report',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  SizedBox(width: 4),
-                                  Icon(Icons.arrow_drop_down, color: Colors.white, size: 18),
-                                ],
-                              ),
+                              child: const Icon(Icons.download_rounded, color: Colors.white, size: 20),
                             ),
                           ),
                         ],
@@ -1081,23 +1072,123 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
               ),
               const SizedBox(height: 14),
 
-              // Filter Header Container (Rich Emerald Green Background, All Date Pills in ONE Line)
-              Container(
+              // Single Filter Toggle Button + Active Count & Quick Clear
+              Builder(
+                builder: (context) {
+                  final isDark = Theme.of(context).brightness == Brightness.dark;
+                  int activeFilters = 0;
+                  if (guestProvider.searchQuery.isNotEmpty) activeFilters++;
+                  if (guestProvider.selectedPlace != null) activeFilters++;
+                  if (guestProvider.selectedOccupation != null) activeFilters++;
+                  if (guestProvider.selectedDistrict != null) activeFilters++;
+                  if (guestProvider.selectedState != null) activeFilters++;
+                  if (guestProvider.selectedCountry != null) activeFilters++;
+                  if (guestProvider.selectedPurpose != null) activeFilters++;
+                  if (guestProvider.selectedHandledBy.isNotEmpty) activeFilters++;
+                  if (guestProvider.selectedDonationFilter != null) activeFilters++;
+                  if (guestProvider.selectedDonationTo != null) activeFilters++;
+                  if (guestProvider.selectedCreatedBy.isNotEmpty) activeFilters++;
+                  if (guestProvider.startDate != null || guestProvider.endDate != null) activeFilters++;
+
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => setState(() => _isFiltersExpanded = !_isFiltersExpanded),
+                        icon: const Icon(Icons.tune_rounded, size: 18),
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Filter', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            if (activeFilters > 0) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.accent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$activeFilters',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 6),
+                            Icon(
+                              _isFiltersExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                            ),
+                          ],
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _isFiltersExpanded
+                              ? AppColors.primary
+                              : (isDark ? AppColors.darkCardBg : Colors.white),
+                          foregroundColor: _isFiltersExpanded
+                              ? Colors.white
+                              : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                          elevation: 0,
+                          side: BorderSide(
+                            color: _isFiltersExpanded
+                                ? AppColors.primary
+                                : (isDark ? AppColors.darkBorder : AppColors.border),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                      if (activeFilters > 0)
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            _searchController.clear();
+                            _startDateController.clear();
+                            _endDateController.clear();
+                            setState(() {
+                              _selectedQuickFilter = null;
+                              _selectedMonthYearKey = null;
+                            });
+                            guestProvider.clearFilters(isSuperAdmin);
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 15, color: AppColors.danger),
+                          label: const Text('Clear Filters', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.danger)),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: AppColors.danger.withValues(alpha: 0.4)),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+
+              // Collapsible Filter Header Container (Warm Minimalist White Card)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: !_isFiltersExpanded
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF064E3B), Color(0xFF022C22)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                  color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkCardBg : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border,
+                    width: 1,
                   ),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF059669), width: 1.5),
-                  boxShadow: const [
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x40022C22),
-                      blurRadius: 12,
-                      offset: Offset(0, 4),
+                      color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.03),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
                     ),
                   ],
                 ),
@@ -1125,18 +1216,21 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                                 decoration: InputDecoration(
                                   hintText: 'Search guests by...',
                                   hintStyle: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                  prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.primary),
+                                  prefixIcon: Icon(Icons.search, size: 18, color: AppColors.adaptiveAccent(context)),
                                   isDense: true,
                                   filled: true,
                                   fillColor: Theme.of(context).colorScheme.surface,
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                   enabledBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(8),
-                                    borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+                                    borderSide: BorderSide(
+                                      color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                                      width: 1.2,
+                                    ),
                                   ),
                                   focusedBorder: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(8),
-                                    borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
+                                    borderSide: BorderSide(color: AppColors.adaptiveAccent(context), width: 1.8),
                                   ),
                                   suffixIcon: _searchController.text.isNotEmpty
                                       ? IconButton(
@@ -1302,7 +1396,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.calendar_today, size: 14, color: AppColors.primary),
+                              Icon(Icons.calendar_today, size: 14, color: AppColors.adaptiveAccent(context)),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: TextField(
@@ -1312,7 +1406,10 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                                   decoration: InputDecoration(
                                     hintText: 'Start Date',
                                     hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                    filled: false,
                                     border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
                                     isDense: true,
                                     contentPadding: EdgeInsets.zero,
                                   ),
@@ -1336,7 +1433,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                           ),
                         ),
 
-                        const Text('›', style: TextStyle(color: Colors.white70, fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text('›', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 18, fontWeight: FontWeight.bold)),
 
                         // End Date Picker
                         Container(
@@ -1353,7 +1450,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.calendar_today, size: 14, color: AppColors.primary),
+                              Icon(Icons.calendar_today, size: 14, color: AppColors.adaptiveAccent(context)),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: TextField(
@@ -1363,7 +1460,10 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                                   decoration: InputDecoration(
                                     hintText: 'End Date',
                                     hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                    filled: false,
                                     border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
                                     isDense: true,
                                     contentPadding: EdgeInsets.zero,
                                   ),
@@ -1435,6 +1535,8 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                   ],
                 ),
               ),
+                        ),
+              ),
               const SizedBox(height: 14),
 
               // Main Data Display with Swipe Left / Right Gesture Page Navigation
@@ -1455,7 +1557,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                   }
                 },
                 child: guestProvider.isLoading
-                    ? Container(height: 300, alignment: Alignment.center, child: const CircularProgressIndicator())
+                    ? Container(height: 300, alignment: Alignment.center, child: const PacmanLoader())
                     : guestProvider.guests.isEmpty
                         ? Container(
                             height: 250,
@@ -1505,12 +1607,12 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.1),
+                            color: AppColors.adaptiveAccent(context).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             'Page ${guestProvider.currentPage} of ${((guestProvider.totalCount / 20).ceil() == 0 ? 1 : (guestProvider.totalCount / 20).ceil())}',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 11),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.adaptiveAccent(context), fontSize: 11),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -1592,28 +1694,20 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
   }
 
   Widget _buildFilterPill(String label, bool isSelected, VoidCallback onTap) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF10B981) : const Color(0xFF047857),
+          color: isSelected ? (isDark ? AppColors.accent : AppColors.primary) : (isDark ? AppColors.darkSoftTile : AppColors.softTile),
           border: Border.all(
-            color: isSelected ? const Color(0xFF34D399) : const Color(0xFF059669),
-            width: isSelected ? 1.5 : 1.2,
+            color: isSelected ? (isDark ? AppColors.accent : AppColors.primary) : (isDark ? AppColors.darkBorder : AppColors.border),
+            width: 1,
           ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.4),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1623,7 +1717,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: Colors.white,
+                color: isSelected ? Colors.white : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
               ),
             ),
           ],
@@ -1654,9 +1748,10 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surfaceColor = isSelected ? AppColors.primary.withValues(alpha: 0.1) : Theme.of(context).colorScheme.surface;
-    final textColor = isSelected ? AppColors.primary : Theme.of(context).colorScheme.onSurface;
-    final borderColor = isSelected ? AppColors.primary : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1));
+    final adaptive = AppColors.adaptiveAccent(context);
+    final surfaceColor = isSelected ? adaptive.withValues(alpha: 0.12) : Theme.of(context).colorScheme.surface;
+    final textColor = isSelected ? adaptive : Theme.of(context).colorScheme.onSurface;
+    final borderColor = isSelected ? adaptive : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1));
 
     return InkWell(
       onTap: () {
@@ -1680,7 +1775,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         children: [
                           CheckboxListTile(
                             value: isAllSelected,
-                            activeColor: AppColors.primary,
+                            activeColor: AppColors.accent,
                             title: Text('All ($title)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                             onChanged: (val) {
                               setModalState(() {
@@ -1693,7 +1788,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                             final checked = tempSelected.contains(item['id']);
                             return CheckboxListTile(
                               value: checked,
-                              activeColor: AppColors.primary,
+                              activeColor: AppColors.accent,
                               title: Text(item['label'] ?? '', style: const TextStyle(fontSize: 13)),
                               onChanged: (val) {
                                 setModalState(() {
@@ -1776,11 +1871,11 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.swipe, size: 16, color: AppColors.primary),
-                    SizedBox(width: 6),
-                    Text('Drag / Swipe Table Horizontally', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                    Icon(Icons.swipe, size: 16, color: AppColors.adaptiveAccent(context)),
+                    const SizedBox(width: 6),
+                    Text('Drag / Swipe Table Horizontally', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.adaptiveAccent(context))),
                   ],
                 ),
                 Row(
@@ -1870,7 +1965,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                           Row(
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.print_outlined, size: 18, color: AppColors.primary),
+                                icon: Icon(Icons.print_outlined, size: 18, color: AppColors.adaptiveAccent(context)),
                                 onPressed: () => PdfService.showPrintOrDownloadDialog(context, g),
                                 tooltip: 'Print or Download PDF Receipt',
                               ),
@@ -1990,7 +2085,7 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.print, color: AppColors.primary),
+                        icon: Icon(Icons.print, color: AppColors.adaptiveAccent(context)),
                         onPressed: () => PdfService.showPrintOrDownloadDialog(context, g),
                         tooltip: 'Print or Download PDF Receipt',
                       ),

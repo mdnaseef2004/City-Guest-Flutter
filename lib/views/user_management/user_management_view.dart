@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/supabase_service.dart';
@@ -28,6 +30,12 @@ class _UserManagementViewState extends State<UserManagementView> {
     setState(() => _isLoading = true);
     try {
       final list = await SupabaseService.getUsers();
+      list.sort((a, b) {
+        if (a.isSuperAdmin != b.isSuperAdmin) {
+          return a.isSuperAdmin ? -1 : 1;
+        }
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
       if (mounted) {
         setState(() {
           _users = list;
@@ -260,6 +268,7 @@ class _UserManagementViewState extends State<UserManagementView> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('User Management Panel'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadUsers),
@@ -273,12 +282,12 @@ class _UserManagementViewState extends State<UserManagementView> {
                 onPressed: _openCreateUserDialog,
                 icon: const Icon(Icons.person_add),
                 label: const Text('Add Admin Account', style: TextStyle(fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.adaptiveAccent(context),
               ),
             )
           : null,
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PacmanLoader())
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
               itemCount: _users.length,
@@ -299,7 +308,9 @@ class _UserManagementViewState extends State<UserManagementView> {
                           children: [
                             CircleAvatar(
                               radius: 22,
-                              backgroundColor: u.isSuperAdmin ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                              backgroundColor: u.isSuperAdmin
+                                  ? AppColors.accent
+                                  : (isDark ? AppColors.darkSoftTile : AppColors.primary),
                               child: Text(
                                 u.name.isNotEmpty ? u.name[0].toUpperCase() : 'U',
                                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
@@ -331,7 +342,9 @@ class _UserManagementViewState extends State<UserManagementView> {
                             ),
                             Switch(
                               value: u.isActive,
-                              activeThumbColor: const Color(0xFF059669),
+                              activeThumbColor: u.isSuperAdmin
+                                  ? AppColors.accent
+                                  : (isDark ? Colors.white : AppColors.primary),
                               onChanged: (val) => _toggleUserActive(u),
                             ),
                           ],
@@ -344,16 +357,16 @@ class _UserManagementViewState extends State<UserManagementView> {
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
                                 color: u.isSuperAdmin
-                                    ? const Color(0xFF059669).withValues(alpha: 0.15)
-                                    : const Color(0xFF2563EB).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
+                                    ? AppColors.accent.withValues(alpha: 0.15)
+                                    : (isDark ? AppColors.darkSoftTile : AppColors.primary.withValues(alpha: 0.10)),
+                                borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 '${u.role.replaceAll("_", " ").toUpperCase()}  •  ${u.isActive ? "ACTIVE" : "DISABLED"}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: u.isSuperAdmin ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                                  color: u.isSuperAdmin ? AppColors.accent : AppColors.adaptiveOnCard(context),
                                 ),
                               ),
                             ),

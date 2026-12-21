@@ -48,6 +48,24 @@ class GuestProvider extends ChangeNotifier {
     fetchGuests(isSuperAdmin);
   }
 
+  void focusGuestRecord(String q, bool isSuperAdmin) {
+    _searchQuery = q.trim();
+    _selectedPlace = null;
+    _selectedDistrict = null;
+    _selectedState = null;
+    _selectedCountry = null;
+    _selectedPurpose = null;
+    _selectedOccupation = null;
+    _selectedHandledBy = [];
+    _selectedCreatedBy = [];
+    _selectedDonationFilter = null;
+    _selectedDonationTo = null;
+    _startDate = null;
+    _endDate = null;
+    _currentPage = 1;
+    fetchGuests(isSuperAdmin);
+  }
+
   void setFilterPlace(String? p, bool isSuperAdmin) {
     _selectedPlace = p;
     _currentPage = 1;

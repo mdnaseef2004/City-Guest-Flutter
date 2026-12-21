@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/app_notification.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/notification_service.dart';
@@ -70,7 +72,7 @@ class _NotificationsViewState extends State<NotificationsView> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  const Icon(Icons.comment_rounded, color: AppColors.primary, size: 24),
+                  Icon(Icons.comment_rounded, color: AppColors.adaptiveAccent(context), size: 24),
                   const SizedBox(width: 10),
                   const Expanded(child: Text('Add Remark / Thank Comment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
                 ],
@@ -82,7 +84,7 @@ class _NotificationsViewState extends State<NotificationsView> {
                   children: [
                     Text('Regarding: "${item.title}"', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
-                    Text(item.message, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Text(item.message, style: TextStyle(fontSize: 12, color: AppColors.adaptiveSecondary(context))),
                     const SizedBox(height: 14),
                     const Text('Quick Appreciation Comments:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 6),
@@ -138,7 +140,7 @@ class _NotificationsViewState extends State<NotificationsView> {
                   },
                   icon: const Icon(Icons.send_rounded, size: 16),
                   label: const Text('Send Remark'),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669), foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
                 ),
               ],
             );
@@ -154,6 +156,7 @@ class _NotificationsViewState extends State<NotificationsView> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('Notifications Centre'),
         actions: [
           IconButton(
@@ -164,7 +167,7 @@ class _NotificationsViewState extends State<NotificationsView> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PacmanLoader())
           : _notifications.isEmpty
               ? Center(
                   child: Column(
@@ -220,12 +223,12 @@ class _NotificationsViewState extends State<NotificationsView> {
                                     Container(
                                       padding: const EdgeInsets.all(10),
                                       decoration: BoxDecoration(
-                                        color: (isUrgent ? AppColors.danger : AppColors.primary).withValues(alpha: 0.1),
+                                        color: (isUrgent ? AppColors.danger : AppColors.adaptiveAccent(context)).withValues(alpha: 0.12),
                                         shape: BoxShape.circle,
                                       ),
                                       child: Icon(
                                         isUrgent ? Icons.error_outline_rounded : Icons.notifications_active_rounded,
-                                        color: isUrgent ? AppColors.danger : AppColors.primary,
+                                        color: isUrgent ? AppColors.danger : AppColors.adaptiveAccent(context),
                                         size: 22,
                                       ),
                                     ),
@@ -268,7 +271,7 @@ class _NotificationsViewState extends State<NotificationsView> {
                                       icon: const Icon(Icons.comment_outlined, size: 14),
                                       label: const Text('Add Remark 💬', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                       style: OutlinedButton.styleFrom(
-                                        foregroundColor: const Color(0xFF059669),
+                                        foregroundColor: AppColors.adaptiveAccent(context),
                                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       ),
                                     ),

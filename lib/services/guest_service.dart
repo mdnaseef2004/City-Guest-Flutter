@@ -377,7 +377,7 @@ class GuestService {
     while (true) {
       dynamic pageBuilder = _client
           .from('guest_visits')
-          .select('id, guest_name, place, purpose, donation_amount, created_at, created_by, photo_url, handled_by, remarks')
+          .select('id, guest_name, phone_number, place, district, purpose, donation_amount, created_at, created_by, photo_url, handled_by, remarks')
           .range(fromIndex, fromIndex + pageSize - 1);
       if (!isSuperAdmin) pageBuilder = pageBuilder.eq('created_by', user.id);
       final List<Map<String, dynamic>> pageData = (await pageBuilder as List).cast<Map<String, dynamic>>();
@@ -488,6 +488,7 @@ class GuestService {
       'guestsByPlace': topPlaces,
       'guestsByPurpose': guestsByPurpose,
       'recentPhotos': recentPhotos.take(20).toList(),
+      'allPhotos': recentPhotos,
       'subAdminPerf': subAdminPerf,
       'superAdminPerf': superAdminPerf,
       'rawGuests': allRows,

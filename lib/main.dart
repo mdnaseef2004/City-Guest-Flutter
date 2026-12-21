@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'config/constants.dart';
 import 'config/theme.dart';
 import 'core/scroll_behavior.dart';
+import 'core/widgets/pacman_loader.dart';
 import 'providers/auth_provider.dart';
 import 'providers/guest_provider.dart';
 import 'providers/theme_provider.dart';
@@ -68,7 +69,7 @@ class CityGuestApp extends StatelessWidget {
             home: authProvider.isLoading
                 ? const Scaffold(
                     body: Center(
-                      child: CircularProgressIndicator(),
+                      child: PacmanLoader(label: 'Loading City Guest...'),
                     ),
                   )
                 : authProvider.isAuthenticated

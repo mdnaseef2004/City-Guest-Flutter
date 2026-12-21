@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/event_model.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_provider.dart';
@@ -32,6 +34,7 @@ class _EventsViewState extends State<EventsView> {
   final TextEditingController _endDateController = TextEditingController();
   String? _selectedQuickFilter;
   String? _selectedMonthYearKey;
+  bool _isFiltersExpanded = false;
 
   // Available Export Columns
   final List<Map<String, String>> _availableColumns = [
@@ -71,11 +74,11 @@ class _EventsViewState extends State<EventsView> {
           builder: (context, setDialogState) {
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.edit_note_rounded, color: AppColors.primary),
-                  SizedBox(width: 10),
-                  Text('Edit Event Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Icon(Icons.edit_note_rounded, color: AppColors.adaptiveAccent(context)),
+                  const SizedBox(width: 10),
+                  const Text('Edit Event Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: SingleChildScrollView(
@@ -126,7 +129,7 @@ class _EventsViewState extends State<EventsView> {
                                 ),
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.calendar_today, size: 16, color: AppColors.primary),
+                                    Icon(Icons.calendar_today, size: 16, color: AppColors.adaptiveAccent(context)),
                                     const SizedBox(width: 8),
                                     Text(DateFormat('yyyy-MM-dd').format(selectedDate), style: const TextStyle(fontSize: 13)),
                                   ],
@@ -191,7 +194,7 @@ class _EventsViewState extends State<EventsView> {
                             if (context.mounted) setDialogState(() => isSubmitting = false);
                           }
                         },
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.adaptiveAccent(context), foregroundColor: Colors.white),
                   child: const Text('Save Changes'),
                 ),
               ],
@@ -215,11 +218,11 @@ class _EventsViewState extends State<EventsView> {
           builder: (context, setDialogState) {
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.comment_rounded, color: AppColors.primary),
-                  SizedBox(width: 10),
-                  Text('Add Remark / Feedback', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Icon(Icons.comment_rounded, color: AppColors.adaptiveAccent(context)),
+                  const SizedBox(width: 10),
+                  const Text('Add Remark / Feedback', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: Column(
@@ -279,7 +282,7 @@ class _EventsViewState extends State<EventsView> {
                         },
                   icon: const Icon(Icons.send_rounded, size: 16),
                   label: const Text('Send Remark'),
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.adaptiveAccent(context), foregroundColor: Colors.white),
                 ),
               ],
             );
@@ -501,7 +504,7 @@ class _EventsViewState extends State<EventsView> {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         border: Border.all(
-          color: isSelected ? const Color(0xFF10B981) : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          color: isSelected ? AppColors.accent : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border),
           width: isSelected ? 1.8 : 1.2,
         ),
         borderRadius: BorderRadius.circular(8),
@@ -510,11 +513,12 @@ class _EventsViewState extends State<EventsView> {
         child: DropdownButton<String>(
           value: _selectedMonthYearKey ?? '',
           isDense: true,
+          dropdownColor: Theme.of(context).colorScheme.surface,
           icon: Icon(Icons.arrow_drop_down, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: isSelected ? AppColors.primary : Theme.of(context).colorScheme.onSurface,
+            color: isSelected ? AppColors.adaptiveAccent(context) : Theme.of(context).colorScheme.onSurface,
           ),
           onChanged: _onMonthYearSelected,
           items: options.map((opt) {
@@ -542,11 +546,11 @@ class _EventsViewState extends State<EventsView> {
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.badge_outlined, color: AppColors.primary),
-                  SizedBox(width: 10),
-                  Text('Select Admin Names', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Icon(Icons.badge_outlined, color: AppColors.adaptiveAccent(context)),
+                  const SizedBox(width: 10),
+                  const Text('Select Admin Names', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: SizedBox(
@@ -600,7 +604,7 @@ class _EventsViewState extends State<EventsView> {
                                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                               ),
                               value: isChecked,
-                              activeColor: AppColors.primary,
+                              activeColor: AppColors.accent,
                               onChanged: (val) {
                                 setDialogState(() {
                                   if (val == true) {
@@ -631,7 +635,7 @@ class _EventsViewState extends State<EventsView> {
                     });
                     Navigator.pop(ctx);
                   },
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.adaptiveAccent(context), foregroundColor: Colors.white),
                   child: Text('Apply Filter (${tempSelected.length})'),
                 ),
               ],
@@ -643,31 +647,19 @@ class _EventsViewState extends State<EventsView> {
   }
 
   Widget _buildAdminPerformanceButton() {
-    return Container(
-      height: 42,
-      decoration: BoxDecoration(
-        color: const Color(0xFF10B981),
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF10B981).withValues(alpha: 0.3),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+    return Tooltip(
+      message: 'Admin Performance',
+      child: InkWell(
+        onTap: _showAdminPerformanceModalDialog,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoftTile : AppColors.primary,
+            borderRadius: BorderRadius.circular(12),
           ),
-        ],
-      ),
-      child: ElevatedButton.icon(
-        onPressed: _showAdminPerformanceModalDialog,
-        icon: const Icon(Icons.analytics_outlined, size: 16, color: Colors.white),
-        label: const Text(
-          '👑 Admin Performance',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF10B981),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          child: const Icon(Icons.analytics_outlined, size: 20, color: Colors.white),
         ),
       ),
     );
@@ -696,7 +688,7 @@ class _EventsViewState extends State<EventsView> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  const Icon(Icons.analytics_outlined, color: AppColors.primary, size: 24),
+                  Icon(Icons.analytics_outlined, color: AppColors.adaptiveAccent(context), size: 24),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
@@ -732,7 +724,7 @@ class _EventsViewState extends State<EventsView> {
                             }
                           },
                     icon: isGeneratingPdf
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const PacmanLoader.mini(width: 38, height: 16)
                         : const Icon(Icons.picture_as_pdf_rounded, size: 16, color: Colors.white),
                     label: Text(isGeneratingPdf ? 'Exporting...' : 'Download PDF', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
@@ -764,25 +756,25 @@ class _EventsViewState extends State<EventsView> {
                           children: [
                             Column(
                               children: [
-                                const Text('Total Events Handled', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                Text('Total Events Handled', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                                 const SizedBox(height: 2),
-                                Text('$totalEvents', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                                Text('$totalEvents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.adaptiveOnCard(context))),
                               ],
                             ),
-                            Container(height: 24, width: 1, color: Colors.grey.shade300),
+                            Container(height: 24, width: 1, color: Theme.of(context).dividerColor),
                             Column(
                               children: [
-                                const Text('Total Participants', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                Text('Total Participants', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                                 const SizedBox(height: 2),
-                                Text(NumberFormat('#,##,###').format(totalAttendees), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                                Text(NumberFormat('#,##,###').format(totalAttendees), style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.adaptiveOnCard(context))),
                               ],
                             ),
-                            Container(height: 24, width: 1, color: Colors.grey.shade300),
+                            Container(height: 24, width: 1, color: Theme.of(context).dividerColor),
                             Column(
                               children: [
-                                const Text('Active Admins', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                Text('Active Admins', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                                 const SizedBox(height: 2),
-                                Text('${eventsByAdmin.length}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                                Text('${eventsByAdmin.length}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.adaptiveOnCard(context))),
                               ],
                             ),
                           ],
@@ -814,7 +806,7 @@ class _EventsViewState extends State<EventsView> {
                                 children: [
                                   Row(
                                     children: [
-                                      const Icon(Icons.person_pin_rounded, size: 18, color: AppColors.primary),
+                                      Icon(Icons.person_pin_rounded, size: 18, color: AppColors.adaptiveAccent(context)),
                                       const SizedBox(width: 6),
                                       Text(adminName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                     ],
@@ -842,7 +834,7 @@ class _EventsViewState extends State<EventsView> {
                                     padding: const EdgeInsets.symmetric(vertical: 3),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.check_circle_outline_rounded, size: 14, color: AppColors.primary),
+                                        const Icon(Icons.check_circle_outline_rounded, size: 14, color: AppColors.accent),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
@@ -927,7 +919,7 @@ class _EventsViewState extends State<EventsView> {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         border: Border.all(
-          color: isSelected ? const Color(0xFF10B981) : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          color: isSelected ? AppColors.accent : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border),
           width: isSelected ? 2.0 : 1.2,
         ),
         borderRadius: BorderRadius.circular(8),
@@ -937,7 +929,7 @@ class _EventsViewState extends State<EventsView> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.badge_outlined, size: 16, color: isSelected ? AppColors.primary : Theme.of(context).colorScheme.onSurfaceVariant),
+            Icon(Icons.badge_outlined, size: 16, color: isSelected ? AppColors.adaptiveAccent(context) : Theme.of(context).colorScheme.onSurfaceVariant),
             const SizedBox(width: 6),
             Text(
               _selectedHandledByAdmins.isEmpty
@@ -946,7 +938,7 @@ class _EventsViewState extends State<EventsView> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: isSelected ? AppColors.primary : Theme.of(context).colorScheme.onSurface,
+                color: isSelected ? AppColors.adaptiveAccent(context) : Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(width: 4),
@@ -1034,7 +1026,7 @@ class _EventsViewState extends State<EventsView> {
                               dense: true,
                               title: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                               value: tempSelected[key] ?? false,
-                              activeColor: AppColors.primary,
+                              activeColor: AppColors.accent,
                               onChanged: (val) {
                                 setDialogState(() {
                                   tempSelected[key] = val ?? false;
@@ -1066,7 +1058,7 @@ class _EventsViewState extends State<EventsView> {
                           if (format == 'csv') _exportCsv();
                         },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: AppColors.adaptiveAccent(context),
                     foregroundColor: Colors.white,
                   ),
                   child: Text('Download ${format.toUpperCase()} ($activeCount Columns)'),
@@ -1155,28 +1147,20 @@ class _EventsViewState extends State<EventsView> {
   }
 
   Widget _buildFilterPill(String label, bool isSelected, VoidCallback onTap) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF10B981) : const Color(0xFF047857),
+          color: isSelected ? (isDark ? AppColors.accent : AppColors.primary) : (isDark ? AppColors.darkSoftTile : AppColors.softTile),
           border: Border.all(
-            color: isSelected ? const Color(0xFF34D399) : const Color(0xFF059669),
-            width: isSelected ? 1.5 : 1.2,
+            color: isSelected ? (isDark ? AppColors.accent : AppColors.primary) : (isDark ? AppColors.darkBorder : AppColors.border),
+            width: 1,
           ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.4),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1186,7 +1170,7 @@ class _EventsViewState extends State<EventsView> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: Colors.white,
+                color: isSelected ? Colors.white : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
               ),
             ),
           ],
@@ -1203,20 +1187,27 @@ class _EventsViewState extends State<EventsView> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('Event Records'),
         actions: [
-          ElevatedButton.icon(
-            onPressed: () async {
-              await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEventView()));
-              _loadEvents();
-            },
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add Event', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          Tooltip(
+            message: 'Add Event',
+            child: InkWell(
+              onTap: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEventView()));
+                _loadEvents();
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.adaptiveAccent(context),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
+              ),
             ),
           ),
           const SizedBox(width: 6),
@@ -1226,18 +1217,19 @@ class _EventsViewState extends State<EventsView> {
       ),
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 75),
-        child: FloatingActionButton.extended(
+        child: FloatingActionButton(
           onPressed: () async {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddEventView()));
             _loadEvents();
           },
-          icon: const Icon(Icons.add),
-          label: const Text('Add Event', style: TextStyle(fontWeight: FontWeight.bold)),
-          backgroundColor: AppColors.primary,
+          tooltip: 'Add Event',
+          backgroundColor: AppColors.adaptiveAccent(context),
+          foregroundColor: Colors.white,
+          child: const Icon(Icons.add_rounded),
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PacmanLoader())
           : RefreshIndicator(
               onRefresh: _loadEvents,
               child: SingleChildScrollView(
@@ -1245,41 +1237,140 @@ class _EventsViewState extends State<EventsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Filter Header Container (Rich Emerald Green Background, Full Width to Right Edge)
+                    // Filter Header Container (Warm Minimalist White Card)
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF064E3B), Color(0xFF022C22)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
+                        color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkCardBg : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border,
+                          width: 1,
                         ),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF059669), width: 1.5),
-                        boxShadow: const [
+                        boxShadow: [
                           BoxShadow(
-                            color: Color(0x40022C22),
-                            blurRadius: 12,
-                            offset: Offset(0, 4),
+                            color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.03),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
                           ),
                         ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Event Attendance Analytics Graph',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Total Events: $totalEvents  •  Total Event Attendees: $totalAttendees',
-                            style: const TextStyle(fontSize: 13, color: Color(0xFFA7F3D0), fontWeight: FontWeight.w500),
-                          ),
-                          const SizedBox(height: 14),
+                          Builder(
+                            builder: (context) {
+                              final isDark = Theme.of(context).brightness == Brightness.dark;
+                              int activeFilters = 0;
+                              if (_searchController.text.isNotEmpty) activeFilters++;
+                              if (_startDateController.text.isNotEmpty || _endDateController.text.isNotEmpty) activeFilters++;
+                              if (_selectedHandledByAdmins.isNotEmpty) activeFilters++;
+                              if (_selectedMonthYearKey != null && _selectedMonthYearKey!.isNotEmpty) activeFilters++;
+                              if (_selectedQuickFilter != null) activeFilters++;
 
-                          // Row 1: Search Field + Admin Multi-Select Checkbox + Admin Performance Modal + Download Button
+                              return SizedBox(
+                                width: double.infinity,
+                                child: Wrap(
+                                  spacing: 10,
+                                  runSpacing: 12,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Event Attendance Analytics',
+                                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Total Events: $totalEvents  •  Total Event Attendees: $totalAttendees',
+                                          style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+                                        ),
+                                      ],
+                                    ),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        ElevatedButton.icon(
+                                          onPressed: () => setState(() => _isFiltersExpanded = !_isFiltersExpanded),
+                                          icon: const Icon(Icons.tune_rounded, size: 18),
+                                          label: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Text('Filter', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                                              if (activeFilters > 0) ...[
+                                                const SizedBox(width: 7),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.accent,
+                                                    borderRadius: BorderRadius.circular(999),
+                                                  ),
+                                                  child: Text(
+                                                    '$activeFilters',
+                                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                                                  ),
+                                                ),
+                                              ],
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                _isFiltersExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                                                size: 18,
+                                              ),
+                                            ],
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: _isFiltersExpanded
+                                                ? AppColors.primary
+                                                : (isDark ? AppColors.darkSoftTile : AppColors.softTile),
+                                            foregroundColor: _isFiltersExpanded
+                                                ? Colors.white
+                                                : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                          ),
+                                        ),
+                                        if (activeFilters > 0)
+                                          OutlinedButton.icon(
+                                            onPressed: _clearFilters,
+                                            icon: const Icon(Icons.close_rounded, size: 15, color: Colors.redAccent),
+                                            label: const Text('Clear', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                                            style: OutlinedButton.styleFrom(
+                                              side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.4)),
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                            ),
+                                          ),
+                                        _buildAdminPerformanceButton(),
+                                        _buildDownloadReportButton(),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 240),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: !_isFiltersExpanded
+                                ? const SizedBox.shrink()
+                                : Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const SizedBox(height: 14),
+                                      const Divider(height: 1),
+                                      const SizedBox(height: 14),
+
+                          // Row 1: Search Field + Admin Multi-Select Checkbox
                           LayoutBuilder(
                             builder: (context, constraints) {
                               final isNarrow = constraints.maxWidth < 600;
@@ -1288,31 +1379,20 @@ class _EventsViewState extends State<EventsView> {
                                   children: [
                                     _buildBiggerSearchBar(),
                                     const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(child: _buildAdminSelectionButton()),
-                                        const SizedBox(width: 8),
-                                        Expanded(child: _buildAdminPerformanceButton()),
-                                      ],
-                                    ),
+                                    SizedBox(width: double.infinity, child: _buildAdminSelectionButton()),
                                   ],
                                 );
                               }
                               return Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Expanded(
                                     child: Container(
-                                      constraints: const BoxConstraints(maxWidth: 340),
+                                      constraints: const BoxConstraints(maxWidth: 360),
                                       child: _buildBiggerSearchBar(),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   _buildAdminSelectionButton(),
-                                  const SizedBox(width: 8),
-                                  _buildAdminPerformanceButton(),
-                                  const SizedBox(width: 8),
-                                  _buildDownloadReportButton(),
                                 ],
                               );
                             },
@@ -1320,156 +1400,124 @@ class _EventsViewState extends State<EventsView> {
 
                           const SizedBox(height: 12),
 
-                          // Row 2: Date Range Pickers, Quick Filter Pills & Download Button on Mobile
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final isNarrow = constraints.maxWidth < 600;
-
-                              return Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  // Start Date Picker
-                                  Container(
-                                    height: 38,
-                                    width: 130,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context).colorScheme.surface,
-                                      border: Border.all(
-                                        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                                        width: 1.2,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.calendar_today, size: 14, color: AppColors.primary),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _startDateController,
-                                            readOnly: true,
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Theme.of(context).colorScheme.onSurface),
-                                            decoration: InputDecoration(
-                                              hintText: 'Start Date',
-                                              hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                              border: InputBorder.none,
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                            ),
-                                            onTap: () async {
-                                              final d = await showDatePicker(
-                                                context: context,
-                                                initialDate: DateTime.now(),
-                                                firstDate: DateTime(2020),
-                                                lastDate: DateTime.now(),
-                                              );
-                                              if (d != null) {
-                                                _startDateController.text = DateFormat('yyyy-MM-dd').format(d);
-                                                setState(() => _selectedQuickFilter = null);
-                                                _applyFilters();
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                          // Row 2: Date Range Pickers & Quick Filter Pills
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              // Start Date Picker
+                              Container(
+                                height: 38,
+                                width: 130,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  border: Border.all(
+                                    color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border,
+                                    width: 1.2,
                                   ),
-
-                                  const Text('›', style: TextStyle(color: Colors.white70, fontSize: 18, fontWeight: FontWeight.bold)),
-
-                                  // End Date Picker
-                                  Container(
-                                    height: 38,
-                                    width: 130,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context).colorScheme.surface,
-                                      border: Border.all(
-                                        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                                        width: 1.2,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.calendar_today, size: 14, color: AppColors.primary),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _endDateController,
-                                            readOnly: true,
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Theme.of(context).colorScheme.onSurface),
-                                            decoration: InputDecoration(
-                                              hintText: 'End Date',
-                                              hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                              border: InputBorder.none,
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                            ),
-                                            onTap: () async {
-                                              final d = await showDatePicker(
-                                                context: context,
-                                                initialDate: DateTime.now(),
-                                                firstDate: DateTime(2020),
-                                                lastDate: DateTime.now(),
-                                              );
-                                              if (d != null) {
-                                                _endDateController.text = DateFormat('yyyy-MM-dd').format(d);
-                                                setState(() => _selectedQuickFilter = null);
-                                                _applyFilters();
-                                              }
-                                            },
-                                          ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.calendar_today, size: 14, color: AppColors.adaptiveAccent(context)),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _startDateController,
+                                        readOnly: true,
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Theme.of(context).colorScheme.onSurface),
+                                        decoration: InputDecoration(
+                                          hintText: 'Start Date',
+                                          hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                          filled: false,
+                                          border: InputBorder.none,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.zero,
                                         ),
-                                      ],
+                                        onTap: () async {
+                                          final d = await showDatePicker(
+                                            context: context,
+                                            initialDate: DateTime.now(),
+                                            firstDate: DateTime(2020),
+                                            lastDate: DateTime.now(),
+                                          );
+                                          if (d != null) {
+                                            _startDateController.text = DateFormat('yyyy-MM-dd').format(d);
+                                            setState(() => _selectedQuickFilter = null);
+                                            _applyFilters();
+                                          }
+                                        },
+                                      ),
                                     ),
+                                  ],
+                                ),
+                              ),
+
+                              Text('›', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 18, fontWeight: FontWeight.bold)),
+
+                              // End Date Picker
+                              Container(
+                                height: 38,
+                                width: 130,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  border: Border.all(
+                                    color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkBorder : AppColors.border,
+                                    width: 1.2,
                                   ),
-
-                                  // Select Month & Year Dropdown Filter
-                                  _buildSelectMonthDropdown(),
-
-                                  // Quick Filter Pills (Side-by-side)
-                                  _buildFilterPill('Today', _selectedQuickFilter == 'today', () => _applyQuickDateFilter('today')),
-                                  _buildFilterPill('Yesterday', _selectedQuickFilter == 'yesterday', () => _applyQuickDateFilter('yesterday')),
-                                  _buildFilterPill('This Month', _selectedQuickFilter == 'month', () => _applyQuickDateFilter('month')),
-
-                                  // Download Report Button (Moved next to Today button on mobile view!)
-                                  if (isNarrow) _buildDownloadReportButton(),
-
-                                  // Clear Filters Button
-                                  if (_searchController.text.isNotEmpty ||
-                                      _startDateController.text.isNotEmpty ||
-                                      _endDateController.text.isNotEmpty ||
-                                      _selectedHandledByAdmins.isNotEmpty ||
-                                      (_selectedMonthYearKey != null && _selectedMonthYearKey!.isNotEmpty) ||
-                                      _selectedQuickFilter != null)
-                                    InkWell(
-                                      onTap: _clearFilters,
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        height: 38,
-                                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                                        decoration: BoxDecoration(
-                                          color: Colors.redAccent.withValues(alpha: 0.2),
-                                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.5)),
-                                          borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.calendar_today, size: 14, color: AppColors.adaptiveAccent(context)),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _endDateController,
+                                        readOnly: true,
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Theme.of(context).colorScheme.onSurface),
+                                        decoration: InputDecoration(
+                                          hintText: 'End Date',
+                                          hintStyle: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                          filled: false,
+                                          border: InputBorder.none,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.zero,
                                         ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.clear_all, color: Colors.white, size: 16),
-                                            SizedBox(width: 4),
-                                            Text('Clear', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                                          ],
-                                        ),
+                                        onTap: () async {
+                                          final d = await showDatePicker(
+                                            context: context,
+                                            initialDate: DateTime.now(),
+                                            firstDate: DateTime(2020),
+                                            lastDate: DateTime.now(),
+                                          );
+                                          if (d != null) {
+                                            _endDateController.text = DateFormat('yyyy-MM-dd').format(d);
+                                            setState(() => _selectedQuickFilter = null);
+                                            _applyFilters();
+                                          }
+                                        },
                                       ),
                                     ),
-                                ],
-                              );
-                            },
+                                  ],
+                                ),
+                              ),
+
+                              _buildSelectMonthDropdown(),
+                              _buildFilterPill('Today', _selectedQuickFilter == 'today', () => _applyQuickDateFilter('today')),
+                              _buildFilterPill('Yesterday', _selectedQuickFilter == 'yesterday', () => _applyQuickDateFilter('yesterday')),
+                              _buildFilterPill('This Month', _selectedQuickFilter == 'month', () => _applyQuickDateFilter('month')),
+                            ],
+                          ),
+                                    ],
+                                  ),
                           ),
                         ],
                       ),
@@ -1534,7 +1582,7 @@ class _EventsViewState extends State<EventsView> {
                                                 const SizedBox(height: 2),
                                                 Row(
                                                   children: [
-                                                    const Icon(Icons.location_on_outlined, size: 14, color: AppColors.primary),
+                                                    Icon(Icons.location_on_outlined, size: 14, color: AppColors.adaptiveAccent(context)),
                                                     const SizedBox(width: 4),
                                                     Expanded(
                                                       child: Text(
@@ -1643,20 +1691,23 @@ class _EventsViewState extends State<EventsView> {
                                       Row(
                                         mainAxisAlignment: MainAxisAlignment.end,
                                         children: [
-                                          ElevatedButton.icon(
-                                            icon: const Icon(Icons.print_rounded, size: 16),
-                                            label: const Text('Print PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: const Color(0xFF059669),
-                                              foregroundColor: Colors.white,
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                              minimumSize: Size.zero,
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          Tooltip(
+                                            message: 'Print PDF',
+                                            child: InkWell(
+                                              borderRadius: BorderRadius.circular(10),
+                                              onTap: () {
+                                                PdfService.showIndividualEventPrintOrDownloadDialog(context, item);
+                                              },
+                                              child: Container(
+                                                width: 34,
+                                                height: 34,
+                                                decoration: BoxDecoration(
+                                                  color: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoftTile : AppColors.primary,
+                                                  borderRadius: BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(Icons.print_rounded, size: 17, color: Colors.white),
+                                              ),
                                             ),
-                                            onPressed: () {
-                                              PdfService.showIndividualEventPrintOrDownloadDialog(context, item);
-                                            },
                                           ),
                                           if (isSuperAdmin) ...[
                                             const SizedBox(width: 8),
@@ -1706,7 +1757,7 @@ class _EventsViewState extends State<EventsView> {
         decoration: InputDecoration(
           hintText: 'Search events by name, place, handled by...',
           hintStyle: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.primary),
+          prefixIcon: Icon(Icons.search, size: 20, color: AppColors.adaptiveAccent(context)),
           isDense: true,
           filled: true,
           fillColor: Theme.of(context).colorScheme.surface,
@@ -1720,7 +1771,7 @@ class _EventsViewState extends State<EventsView> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: AppColors.primary, width: 1.8),
+            borderSide: BorderSide(color: AppColors.adaptiveAccent(context), width: 1.8),
           ),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
@@ -1778,33 +1829,13 @@ class _EventsViewState extends State<EventsView> {
         ),
       ],
       child: Container(
+        width: 42,
         height: 42,
-        padding: const EdgeInsets.symmetric(horizontal: 18),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.35),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          color: AppColors.accent,
+          borderRadius: BorderRadius.circular(12),
         ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.download_rounded, color: Colors.white, size: 18),
-            SizedBox(width: 8),
-            Text('Download Report', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white)),
-            SizedBox(width: 6),
-            Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 18),
-          ],
-        ),
+        child: const Icon(Icons.download_rounded, color: Colors.white, size: 20),
       ),
     );
   }

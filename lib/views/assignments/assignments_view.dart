@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/guest_assignment.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_provider.dart';
@@ -63,11 +65,11 @@ class _AssignmentsViewState extends State<AssignmentsView> {
           builder: (context, setDialogState) {
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.assignment_ind_rounded, color: AppColors.primary),
-                  SizedBox(width: 10),
-                  Text('Assign Task', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Icon(Icons.assignment_ind_rounded, color: AppColors.adaptiveAccent(context)),
+                  const SizedBox(width: 10),
+                  const Text('Assign Task', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: SingleChildScrollView(
@@ -83,11 +85,11 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                       value: selectedUserId,
                       decoration: const InputDecoration(labelText: 'Assign To *', border: OutlineInputBorder()),
                       items: [
-                        const DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'ALL_USERS',
                           child: Text(
                             '🌟 ALL USERS (Broadcast Task to Everyone)',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.adaptiveAccent(context)),
                           ),
                         ),
                         ..._assignableUsers.map((u) {
@@ -298,7 +300,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                       _loadData();
                     }
                   },
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669), foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
                   child: const Text('Confirm Accept'),
                 ),
               ],
@@ -491,7 +493,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                   },
                   icon: const Icon(Icons.save_rounded, size: 18),
                   label: const Text('Save & Complete Task'),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669), foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
                 ),
               ],
             );
@@ -517,7 +519,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  const Icon(Icons.edit_note_rounded, color: AppColors.primary, size: 26),
+                  Icon(Icons.edit_note_rounded, color: AppColors.adaptiveAccent(context), size: 26),
                   const SizedBox(width: 10),
                   const Expanded(child: Text('Edit Task Assignment', style: TextStyle(fontWeight: FontWeight.bold))),
                 ],
@@ -668,6 +670,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('Guest Task Assignments'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
@@ -681,12 +684,12 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                 onPressed: _showNewAssignmentDialog,
                 icon: const Icon(Icons.add),
                 label: const Text('New Assignment', style: TextStyle(fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.adaptiveAccent(context),
               ),
             )
           : null,
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: PacmanLoader())
           : _assignments.isEmpty
               ? Center(
                   child: Padding(
@@ -694,7 +697,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.assignment_ind_outlined, size: 64, color: AppColors.primary),
+                        Icon(Icons.assignment_ind_outlined, size: 64, color: AppColors.adaptiveAccent(context)),
                         const SizedBox(height: 16),
                         Text(
                           'No guest assignments found.',
@@ -721,10 +724,10 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('Assign New Task', style: TextStyle(fontWeight: FontWeight.bold)),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
+                              backgroundColor: AppColors.primary,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                           ),
                         ],
@@ -776,7 +779,9 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                                 children: [
                                   CircleAvatar(
                                     radius: 20,
-                                    backgroundColor: item.isUrgent ? AppColors.danger : AppColors.primary,
+                                    backgroundColor: item.isUrgent
+                                        ? AppColors.danger
+                                        : (isDark ? AppColors.darkSoftTile : AppColors.primary),
                                     child: Icon(item.isUrgent ? Icons.warning_amber_rounded : Icons.assignment_ind_rounded, color: Colors.white, size: 20),
                                   ),
                                   const SizedBox(width: 12),
@@ -903,9 +908,9 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                                           icon: const Icon(Icons.thumb_up_outlined, size: 14),
                                           label: const Text('Accept', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFF059669),
+                                            backgroundColor: AppColors.accent,
                                             foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                           ),
                                         ),
                                         OutlinedButton.icon(
@@ -914,7 +919,7 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                                           label: const Text('Reject', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                           style: OutlinedButton.styleFrom(
                                             foregroundColor: Colors.red,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                           ),
                                         ),
                                         ElevatedButton.icon(
@@ -922,9 +927,9 @@ class _AssignmentsViewState extends State<AssignmentsView> {
                                           icon: const Icon(Icons.save_as_rounded, size: 14),
                                           label: const Text('Save & Complete', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFF4F46E5),
+                                            backgroundColor: AppColors.primary,
                                             foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                           ),
                                         ),
                                       ],

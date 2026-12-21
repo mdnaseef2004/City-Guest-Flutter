@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/event_model.dart';
 import '../../models/guest_visit.dart';
 import '../../models/profile.dart';
@@ -25,7 +27,10 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
   late TabController _tabController;
   final ScrollController _hScrollController = ScrollController();
   bool _isLoading = false;
+  bool _isFiltersExpanded = false;
+  List<GuestVisit> _allReportRows = [];
   List<GuestVisit> _reportRows = [];
+  String? _selectedDonationDestination;
 
   // Filter States
   DateTime _dailyDate = DateTime.now();
@@ -125,13 +130,136 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
 
       if (mounted) {
         setState(() {
-          _reportRows = rows;
+          _allReportRows = rows;
+          _applyLocalFilters();
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _applyLocalFilters() {
+    final dest = _selectedDonationDestination;
+    if (dest == null || dest.isEmpty) {
+      _reportRows = List<GuestVisit>.from(_allReportRows);
+      return;
+    }
+    if (dest == 'Others') {
+      _reportRows = _allReportRows.where((g) {
+        final d = (g.donationTo ?? '').trim();
+        return d.isNotEmpty && d != 'Jamiul Futuh' && d != 'Shorbahana';
+      }).toList();
+      return;
+    }
+    _reportRows = _allReportRows.where((g) => (g.donationTo ?? '').trim() == dest).toList();
+  }
+
+  List<String> _getAvailableDestinations() {
+    const baseOptions = ['Jamiul Futuh', 'Shorbahana'];
+    final customSet = <String>{};
+    for (final g in _allReportRows) {
+      final d = (g.donationTo ?? '').trim();
+      if (d.isNotEmpty && !baseOptions.contains(d) && d != 'Others') {
+        customSet.add(d);
+      }
+    }
+    final active = _selectedDonationDestination;
+    if (active != null && active.isNotEmpty && !baseOptions.contains(active) && active != 'Others') {
+      customSet.add(active);
+    }
+    final customList = customSet.toList()..sort();
+    return [...baseOptions, ...customList, 'Others'];
+  }
+
+  Widget _buildDestinationFilterDropdown() {
+    final options = _getAvailableDestinations();
+    final validValue = (_selectedDonationDestination != null && options.contains(_selectedDonationDestination))
+        ? _selectedDonationDestination
+        : null;
+    final accent = AppColors.adaptiveAccent(context);
+
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: validValue != null
+            ? accent.withValues(alpha: 0.12)
+            : Theme.of(context).colorScheme.surface,
+        border: Border.all(color: accent, width: 1.2),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          value: validValue,
+          isDense: true,
+          dropdownColor: Theme.of(context).colorScheme.surface,
+          icon: Icon(Icons.arrow_drop_down, size: 18, color: accent),
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: accent),
+          selectedItemBuilder: (context) {
+            return [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.account_balance_outlined, size: 14, color: accent),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Select Destination',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: accent),
+                  ),
+                ],
+              ),
+              ...options.map(
+                (dest) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.account_balance_outlined, size: 14, color: accent),
+                    const SizedBox(width: 5),
+                    Text(
+                      dest,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: accent),
+                    ),
+                  ],
+                ),
+              ),
+            ];
+          },
+          onChanged: (val) {
+            setState(() {
+              _selectedDonationDestination = val;
+              _applyLocalFilters();
+            });
+          },
+          items: [
+            DropdownMenuItem<String?>(
+              value: null,
+              child: Text(
+                'All Destinations',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+            ...options.map((dest) {
+              return DropdownMenuItem<String?>(
+                value: dest,
+                child: Text(
+                  dest,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
   }
 
   // Set Date Range Presets
@@ -213,7 +341,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
-          border: Border.all(color: AppColors.primary, width: 1.2),
+          border: Border.all(color: AppColors.adaptiveAccent(context), width: 1.2),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -221,10 +349,10 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           children: [
             Text(
               value != null ? DateFormat('dd MMM yyyy').format(value) : label,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.adaptiveAccent(context)),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.arrow_drop_down, size: 16, color: AppColors.primary),
+            Icon(Icons.arrow_drop_down, size: 16, color: AppColors.adaptiveAccent(context)),
           ],
         ),
       ),
@@ -255,15 +383,16 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border: Border.all(color: AppColors.primary, width: 1.2),
+        border: Border.all(color: AppColors.adaptiveAccent(context), width: 1.2),
         borderRadius: BorderRadius.circular(20),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: selectedKey,
           isDense: true,
-          icon: const Icon(Icons.arrow_drop_down, size: 18, color: AppColors.primary),
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+          dropdownColor: Theme.of(context).colorScheme.surface,
+          icon: Icon(Icons.arrow_drop_down, size: 18, color: AppColors.adaptiveAccent(context)),
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.adaptiveAccent(context)),
           onChanged: (val) {
             if (val == null || val.isEmpty) return;
             final match = options.firstWhere((opt) => opt['key'] == val, orElse: () => {});
@@ -310,11 +439,11 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.badge_outlined, color: AppColors.primary),
-                  SizedBox(width: 10),
-                  Text('Select Admin Names', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Icon(Icons.badge_outlined, color: AppColors.adaptiveAccent(context)),
+                  const SizedBox(width: 10),
+                  const Text('Select Admin Names', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: SizedBox(
@@ -368,7 +497,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                               ),
                               value: isChecked,
-                              activeColor: AppColors.primary,
+                              activeColor: AppColors.accent,
                               onChanged: (val) {
                                 setDialogState(() {
                                   if (val == true) {
@@ -392,7 +521,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.adaptiveAccent(context), foregroundColor: Colors.white),
                   onPressed: () {
                     setState(() {
                       _selectedAdminNames = List<String>.from(tempSelected);
@@ -409,45 +538,22 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
     );
   }
 
-  Widget _buildExportButton({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onPressed,
-  }) {
-    return SizedBox(
-      height: 34,
-      child: ElevatedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 16),
-        label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isSuperAdmin = Provider.of<AuthProvider>(context).isSuperAdmin;
 
     return Scaffold(
       appBar: AppBar(
+        leading: buildQuickActionLeading(context),
         title: const Text('Reports Center'),
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           labelPadding: const EdgeInsets.symmetric(horizontal: 10),
-          indicatorColor: AppColors.primary,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
+          indicatorColor: AppColors.adaptiveAccent(context),
+          labelColor: AppColors.adaptiveAccent(context),
+          unselectedLabelColor: AppColors.adaptiveSecondary(context),
           labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
           unselectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
           tabs: [
@@ -464,118 +570,214 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Controls Bar: Compact Date Presets & Export Action Buttons
+            // Controls Bar: Filter Button + Compact Exports + Collapsible Filters
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Quick Date Presets based on selected Tab
-                    if (_tabController.index == 0) ...[
-                      _buildPresetButton('Today'),
-                      _buildPresetButton('Yesterday'),
-                    ] else if (_tabController.index == 1) ...[
-                      _buildPresetButton('This Month'),
-                      _buildPresetButton('Last Month'),
-                      _buildSelectMonthDropdown(),
-                    ] else if (_tabController.index == 4) ...[
-                      _buildPresetButton('Today'),
-                      _buildPresetButton('Yesterday'),
-                      _buildPresetButton('This Week'),
-                      _buildPresetButton('This Month'),
-                      _buildSelectMonthDropdown(),
-                      _buildDatePicker('Start Date', _adminPerfDateRange?.start, (date) {
-                        setState(() {
-                          _adminPerfDateRange = DateTimeRange(start: date, end: _adminPerfDateRange?.end ?? date);
-                        });
-                        _loadReportData();
-                      }),
-                      const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      _buildDatePicker('End Date', _adminPerfDateRange?.end, (date) {
-                        setState(() {
-                          _adminPerfDateRange = DateTimeRange(start: _adminPerfDateRange?.start ?? date, end: date);
-                        });
-                        _loadReportData();
-                      }),
-                      OutlinedButton.icon(
-                        onPressed: _showAdminSelectionDialog,
-                        icon: const Icon(Icons.check_box_outlined, size: 16, color: AppColors.primary),
-                        label: Text(
-                          _selectedAdminNames.isEmpty
-                              ? 'Select Admins (All)'
-                              : '${_selectedAdminNames.length} Admin(s) Selected',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: () => setState(() => _isFiltersExpanded = !_isFiltersExpanded),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('Filter', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              if (_selectedDonationDestination != null) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 4),
+                              Icon(
+                                _isFiltersExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                              ),
+                            ],
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _isFiltersExpanded
+                                ? AppColors.primary
+                                : (Theme.of(context).brightness == Brightness.dark ? AppColors.darkSoftTile : AppColors.softTile),
+                            foregroundColor: _isFiltersExpanded
+                                ? Colors.white
+                                : Theme.of(context).colorScheme.onSurface,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
                         ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          side: const BorderSide(color: AppColors.primary, width: 1.2),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        PopupMenuButton<String>(
+                          tooltip: 'Download Report',
+                          offset: const Offset(0, 44),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          onSelected: (value) async {
+                            if (value == 'excel') {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final path = await ExcelService.exportGuestsToExcel(_reportRows);
+                              if (path != null && mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('Exported Excel: $path')),
+                                );
+                              }
+                            } else if (value == 'pdf') {
+                              if (_tabController.index == 4) {
+                                await ExportService.exportOutreachDepartmentPdf(
+                                  filterLabel: DateFormat('MMMM yyyy').format(_monthlyDate),
+                                  guests: _reportRows,
+                                  events: _adminPerfEvents,
+                                  selectedAdminNames: _selectedAdminNames,
+                                );
+                              } else if (_tabController.index == 3) {
+                                await ExportService.exportDonationsPdf(
+                                  reportTitle: _selectedDonationDestination != null
+                                      ? 'Donations Report ($_selectedDonationDestination)'
+                                      : 'Donations Report',
+                                  guests: _reportRows,
+                                );
+                              } else {
+                                if (_reportRows.isNotEmpty) PdfService.printReceipt(_reportRows.first);
+                              }
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem<String>(
+                              value: 'excel',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.table_view_rounded, color: AppColors.accent, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Excel', style: TextStyle(fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'pdf',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.picture_as_pdf_rounded, color: Colors.red, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('PDF', style: TextStyle(fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ),
+                          ],
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: AppColors.accent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.download_rounded, color: Colors.white, size: 20),
+                          ),
                         ),
-                      ),
-                    ] else ...[
-                      _buildPresetButton('Today'),
-                      _buildPresetButton('Yesterday'),
-                      _buildPresetButton('This Week'),
-                      _buildPresetButton('This Month'),
-                      _buildSelectMonthDropdown(),
-                      _buildDatePicker('Start Date', _tabController.index == 3 ? _donationDateRange?.start : _customDateRange?.start, (date) {
-                        setState(() {
-                          if (_tabController.index == 3) {
-                            _donationDateRange = DateTimeRange(start: date, end: _donationDateRange?.end ?? date);
-                          } else {
-                            _customDateRange = DateTimeRange(start: date, end: _customDateRange?.end ?? date);
-                          }
-                        });
-                        _loadReportData();
-                      }),
-                      const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      _buildDatePicker('End Date', _tabController.index == 3 ? _donationDateRange?.end : _customDateRange?.end, (date) {
-                        setState(() {
-                          if (_tabController.index == 3) {
-                            _donationDateRange = DateTimeRange(start: _donationDateRange?.start ?? date, end: date);
-                          } else {
-                            _customDateRange = DateTimeRange(start: _customDateRange?.start ?? date, end: date);
-                          }
-                        });
-                        _loadReportData();
-                      }),
-                    ],
-
-                    // Export Action Buttons (Compact Sizing)
-                    _buildExportButton(
-                      label: 'Excel',
-                      icon: Icons.table_view_outlined,
-                      color: AppColors.accent,
-                      onPressed: () async {
-                        final path = await ExcelService.exportGuestsToExcel(_reportRows);
-                        if (path != null && mounted) AppUtils.showSnackBar(context, 'Exported Excel: $path');
-                      },
+                      ],
                     ),
-                    _buildExportButton(
-                      label: 'PDF',
-                      icon: Icons.picture_as_pdf_outlined,
-                      color: AppColors.primary,
-                      onPressed: () async {
-                        if (_tabController.index == 4) {
-                          await ExportService.exportOutreachDepartmentPdf(
-                            filterLabel: DateFormat('MMMM yyyy').format(_monthlyDate),
-                            guests: _reportRows,
-                            events: _adminPerfEvents,
-                            selectedAdminNames: _selectedAdminNames,
-                          );
-                        } else if (_tabController.index == 3) {
-                          await ExportService.exportDonationsPdf(
-                            reportTitle: 'Donations Report',
-                            guests: _reportRows,
-                          );
-                        } else {
-                          if (_reportRows.isNotEmpty) PdfService.printReceipt(_reportRows.first);
-                        }
-                      },
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: !_isFiltersExpanded
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Divider(height: 1),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      if (_tabController.index == 0) ...[
+                                        _buildPresetButton('Today'),
+                                        _buildPresetButton('Yesterday'),
+                                      ] else if (_tabController.index == 1) ...[
+                                        _buildPresetButton('This Month'),
+                                        _buildPresetButton('Last Month'),
+                                        _buildSelectMonthDropdown(),
+                                      ] else if (_tabController.index == 4) ...[
+                                        _buildPresetButton('Today'),
+                                        _buildPresetButton('Yesterday'),
+                                        _buildPresetButton('This Week'),
+                                        _buildPresetButton('This Month'),
+                                        _buildSelectMonthDropdown(),
+                                        _buildDatePicker('Start Date', _adminPerfDateRange?.start, (date) {
+                                          setState(() {
+                                            _adminPerfDateRange = DateTimeRange(start: date, end: _adminPerfDateRange?.end ?? date);
+                                          });
+                                          _loadReportData();
+                                        }),
+                                        const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                        _buildDatePicker('End Date', _adminPerfDateRange?.end, (date) {
+                                          setState(() {
+                                            _adminPerfDateRange = DateTimeRange(start: _adminPerfDateRange?.start ?? date, end: date);
+                                          });
+                                          _loadReportData();
+                                        }),
+                                        OutlinedButton.icon(
+                                          onPressed: _showAdminSelectionDialog,
+                                          icon: Icon(Icons.check_box_outlined, size: 16, color: AppColors.adaptiveAccent(context)),
+                                          label: Text(
+                                            _selectedAdminNames.isEmpty
+                                                ? 'Select Admins (All)'
+                                                : '${_selectedAdminNames.length} Admin(s) Selected',
+                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.adaptiveAccent(context)),
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                            side: BorderSide(color: AppColors.adaptiveAccent(context), width: 1.2),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                          ),
+                                        ),
+                                      ] else ...[
+                                        _buildPresetButton('Today'),
+                                        _buildPresetButton('Yesterday'),
+                                        _buildPresetButton('This Week'),
+                                        _buildPresetButton('This Month'),
+                                        _buildSelectMonthDropdown(),
+                                        _buildDatePicker('Start Date', _tabController.index == 3 ? _donationDateRange?.start : _customDateRange?.start, (date) {
+                                          setState(() {
+                                            if (_tabController.index == 3) {
+                                              _donationDateRange = DateTimeRange(start: date, end: _donationDateRange?.end ?? date);
+                                            } else {
+                                              _customDateRange = DateTimeRange(start: date, end: _customDateRange?.end ?? date);
+                                            }
+                                          });
+                                          _loadReportData();
+                                        }),
+                                        const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                        _buildDatePicker('End Date', _tabController.index == 3 ? _donationDateRange?.end : _customDateRange?.end, (date) {
+                                          setState(() {
+                                            if (_tabController.index == 3) {
+                                              _donationDateRange = DateTimeRange(start: _donationDateRange?.start ?? date, end: date);
+                                            } else {
+                                              _customDateRange = DateTimeRange(start: _customDateRange?.start ?? date, end: date);
+                                            }
+                                          });
+                                          _loadReportData();
+                                        }),
+                                      ],
+                                      _buildDestinationFilterDropdown(),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
                     ),
                   ],
                 ),
@@ -593,11 +795,11 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Total Donations', style: TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+                          Text('Total Donations', style: TextStyle(color: AppColors.adaptiveSecondary(context), fontSize: 14)),
                           const SizedBox(height: 6),
                           Text(
                             AppUtils.formatCurrency(_totalDonations),
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.adaptiveOnCard(context)),
                           ),
                         ],
                       ),
@@ -614,7 +816,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                         children: [
                           Text(
                             _tabController.index == 3 ? 'Highest Donation' : 'Total Guests',
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                            style: TextStyle(color: AppColors.adaptiveSecondary(context), fontSize: 14),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -634,7 +836,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
 
             // Report Detailed Table
             _isLoading
-                ? const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()))
+                ? const Center(child: Padding(padding: EdgeInsets.all(40), child: PacmanLoader()))
                 : _reportRows.isEmpty
                     ? const Center(child: Padding(padding: EdgeInsets.all(40), child: Text('No records found for selected period.')))
                     : Card(
@@ -655,6 +857,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                 DataColumn(label: Text('Location', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Purpose', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Donation (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text('Donation To', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Receipt No', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Handled By', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.bold))),
@@ -668,6 +871,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                     DataCell(Text(g.isInternational ? (g.country ?? 'Intl') : (g.state ?? g.district))),
                                     DataCell(Text(g.purpose)),
                                     DataCell(Text(g.donationAmount > 0 ? AppUtils.formatCurrency(g.donationAmount) : '-')),
+                                    DataCell(Text((g.donationTo != null && g.donationTo!.trim().isNotEmpty) ? g.donationTo! : '-')),
                                     DataCell(Text(g.receiptNo ?? '-')),
                                     DataCell(Text(g.handledBy ?? '-')),
                                     DataCell(Text(AppUtils.formatDate(g.createdAt))),

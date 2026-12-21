@@ -186,21 +186,36 @@ class AppConstants {
 }
 
 class AppColors {
-  static const Color primary = Color(0xFF6366F1); // Indigo
-  static const Color primaryDark = Color(0xFF4F46E5);
-  static const Color accent = Color(0xFF10B981); // Emerald
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color danger = Color(0xFFEF4444);
-  static const Color background = Color(0xFFF8FAFC);
+  // Warm Minimalist Brand Palette (Charcoal, Warm Cream, Oat, Lime & Emerald)
+  static const Color primary = Color(0xFF18181B); // Charcoal Primary
+  static const Color primaryDark = Color(0xFF09090B);
+  static const Color accent = Color(0xFF10B981); // Emerald Green
+  static const Color lime = Color(0xFF84CC16); // Fresh Lime Ring Accent
+  static const Color warning = Color(0xFFD97706); // Warm Amber
+  static const Color danger = Color(0xFFEF4444); // Red
+
+  // Light Theme Surfaces
+  static const Color background = Color(0xFFFAF8F5); // Warm Cream Canvas
+  static const Color softTile = Color(0xFFF1EDE6); // Warm Oat Surface
   static const Color cardBg = Colors.white;
-  static const Color textPrimary = Color(0xFF1E293B);
-  static const Color textSecondary = Color(0xFF64748B);
-  static const Color border = Color(0xFFE2E8F0);
-  
-  // Dark Theme
-  static const Color darkBackground = Color(0xFF0F172A);
-  static const Color darkCardBg = Color(0xFF1E293B);
-  static const Color darkBorder = Color(0xFF334155);
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
+  static const Color textPrimary = Color(0xFF18181B);
+  static const Color textSecondary = Color(0xFF71717A);
+  static const Color border = Color(0xFFEDE9E1);
+
+  // Dark Theme Surfaces
+  static const Color darkBackground = Color(0xFF111214);
+  static const Color darkSoftTile = Color(0xFF26282E);
+  static const Color darkCardBg = Color(0xFF1B1C20);
+  static const Color darkBorder = Color(0xFF2D2F36);
+  static const Color darkTextPrimary = Color(0xFFF4F4F5);
+  static const Color darkTextSecondary = Color(0xFFA1A1AA);
+
+  static Color adaptiveAccent(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? accent : primary;
+
+  static Color adaptiveOnCard(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? darkTextPrimary : textPrimary;
+
+  static Color adaptiveSecondary(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? darkTextSecondary : textSecondary;
 }

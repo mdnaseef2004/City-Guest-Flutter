@@ -4,7 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
+import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/pacman_loader.dart';
 import '../../models/profile.dart';
 import '../../models/visited_place.dart';
 import '../../providers/auth_provider.dart';
@@ -170,9 +172,12 @@ class _AddGuestViewState extends State<AddGuestView> {
 
       final savedName = _guestNameController.text.trim();
       final savedPhone = _phoneController.text.trim();
-      final finalDonationTo = _selectedDonationTo == 'Others'
-          ? (_customDonationToController.text.trim().isNotEmpty ? _customDonationToController.text.trim() : 'Others')
-          : _selectedDonationTo;
+      final finalDonationTo = donation > 0
+          ? (_selectedDonationTo == 'Others'
+              ? (_customDonationToController.text.trim().isNotEmpty ? _customDonationToController.text.trim() : 'Others')
+              : _selectedDonationTo)
+          : null;
+      final finalReceiptNo = donation > 0 ? _receiptNoController.text.trim() : '';
       final finalOccupation = _selectedOccupation == 'Others'
           ? (_customOccupationController.text.trim().isNotEmpty ? _customOccupationController.text.trim() : 'Others')
           : (_selectedOccupation ?? _occupationController.text.trim());
@@ -189,7 +194,7 @@ class _AddGuestViewState extends State<AddGuestView> {
         isInternational: _isInternational,
         purpose: _purposeController.text.trim(),
         donationAmount: donation,
-        receiptNo: _receiptNoController.text.trim(),
+        receiptNo: finalReceiptNo,
         donationTo: finalDonationTo,
         createdAtDate: _createdAtDateController.text.trim().isNotEmpty ? '${_createdAtDateController.text.trim()}T00:00:00.000Z' : null,
         pickedFrom: _pickedFromController.text.trim(),
@@ -236,16 +241,21 @@ class _AddGuestViewState extends State<AddGuestView> {
     _guestNameController.clear();
     _phoneController.clear();
     _occupationController.clear();
+    _customOccupationController.clear();
+    _createdAtDateController.clear();
     _placeController.clear();
     _districtController.clear();
     _purposeController.clear();
     _donationController.clear();
     _receiptNoController.clear();
+    _customDonationToController.clear();
     _pickedFromController.clear();
     _remarksController.clear();
     setState(() {
       _selectedState = null;
       _selectedCountry = null;
+      _selectedDonationTo = null;
+      _selectedOccupation = null;
       _isInternational = false;
       _guestPhoto = null;
       _visitedPlaces.clear();
@@ -259,40 +269,88 @@ class _AddGuestViewState extends State<AddGuestView> {
         ? AppConstants.districtsByState[_selectedState] ?? []
         : <String>[];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(title: const Text('Add New Guest Visit')),
+      appBar: AppBar(
+        leading: buildQuickActionLeading(context),
+        title: const Text('Add New Guest Visit'),
+      ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Photo Upload Section
-              Center(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCardBg : Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.03),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Form(
+                key: _formKey,
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    GestureDetector(
-                      onTap: _pickPhoto,
-                      child: CircleAvatar(
-                        radius: 45,
-                        backgroundColor: AppColors.primary.withOpacity(0.1),
-                        backgroundImage: _guestPhoto != null ? FileImage(_guestPhoto!) : null,
-                        child: _guestPhoto == null
-                            ? const Icon(Icons.camera_alt_outlined, size: 36, color: AppColors.primary)
-                            : null,
+                    // Photo Upload Section (Squircle Lime-Ringed Avatar)
+                    Center(
+                      child: Column(
+                        children: [
+                          GestureDetector(
+                            onTap: _pickPhoto,
+                            child: Container(
+                              width: 90,
+                              height: 90,
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(28),
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFA3E635), Color(0xFF22C55E)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                              ),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: isDark ? AppColors.darkSoftTile : AppColors.softTile,
+                                  borderRadius: BorderRadius.circular(25),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(25),
+                                  child: _guestPhoto != null
+                                      ? Image.file(_guestPhoto!, fit: BoxFit.cover)
+                                      : Icon(
+                                          Icons.camera_alt_outlined,
+                                          size: 34,
+                                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextButton.icon(
+                            onPressed: _pickPhoto,
+                            icon: const Icon(Icons.photo_library_outlined, size: 18),
+                            label: Text(_guestPhoto == null ? 'Add Guest Photo' : 'Change Photo'),
+                            style: TextButton.styleFrom(
+                              backgroundColor: isDark ? AppColors.darkSoftTile : AppColors.softTile,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _pickPhoto,
-                      icon: const Icon(Icons.photo_library),
-                      label: Text(_guestPhoto == null ? 'Add Guest Photo' : 'Change Photo'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
+                    const SizedBox(height: 24),
 
               // Form Inputs Grid
               TextFormField(
@@ -357,7 +415,6 @@ class _AddGuestViewState extends State<AddGuestView> {
               // International Toggle
               CheckboxListTile(
                 title: const Text('International Guest'),
-                subtitle: const Text('Select country instead of Indian state'),
                 value: _isInternational,
                 onChanged: (val) {
                   setState(() {
@@ -435,12 +492,12 @@ class _AddGuestViewState extends State<AddGuestView> {
               ],
               const SizedBox(height: 16),
 
-              // Visit Date / Entry Date
+              // Visit Date
               TextFormField(
                 controller: _createdAtDateController,
                 readOnly: true,
                 decoration: const InputDecoration(
-                  labelText: 'Visit Date (Optional - Defaults to Today)',
+                  labelText: 'Visit Date',
                   prefixIcon: Icon(Icons.calendar_today_outlined),
                 ),
                 onTap: () async {
@@ -474,52 +531,68 @@ class _AddGuestViewState extends State<AddGuestView> {
                   labelText: 'Donation Amount (₹)',
                   prefixIcon: Icon(Icons.currency_rupee),
                 ),
-              ),
-              const SizedBox(height: 16),
-
-              // Donation To / Destination Dropdown
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: _selectedDonationTo,
-                decoration: InputDecoration(
-                  labelText: (double.tryParse(_donationController.text.trim()) ?? 0) > 0
-                      ? 'Donation To / Destination *'
-                      : 'Donation To / Destination',
-                  prefixIcon: const Icon(Icons.account_balance_outlined),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'Jamiul Futuh', child: Text('Jamiul Futuh')),
-                  DropdownMenuItem(value: 'Shorbahana', child: Text('Shorbahana')),
-                  DropdownMenuItem(value: 'Others', child: Text('Others')),
-                ],
                 onChanged: (val) {
                   setState(() {
-                    _selectedDonationTo = val;
+                    if ((double.tryParse(val.trim()) ?? 0) <= 0) {
+                      _selectedDonationTo = null;
+                      _customDonationToController.clear();
+                      _receiptNoController.clear();
+                    }
                   });
                 },
               ),
               const SizedBox(height: 16),
 
-              if (_selectedDonationTo == 'Others') ...[
-                TextFormField(
-                  controller: _customDonationToController,
-                  decoration: const InputDecoration(
-                    labelText: 'Specify Donation Destination *',
-                    prefixIcon: Icon(Icons.edit_note_outlined),
-                  ),
-                  validator: (v) => _selectedDonationTo == 'Others' && (v == null || v.trim().isEmpty) ? 'Required' : null,
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              TextFormField(
-                controller: _receiptNoController,
-                decoration: const InputDecoration(
-                  labelText: 'Receipt No (Required if donation entered)',
-                  prefixIcon: Icon(Icons.receipt_long_outlined),
-                ),
+              // Donation Destination & Receipt No (shown only when donation amount > 0)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: (double.tryParse(_donationController.text.trim()) ?? 0) <= 0
+                    ? const SizedBox.shrink()
+                    : Column(
+                        children: [
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            value: _selectedDonationTo,
+                            decoration: const InputDecoration(
+                              labelText: 'Donation To / Destination *',
+                              prefixIcon: Icon(Icons.account_balance_outlined),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'Jamiul Futuh', child: Text('Jamiul Futuh')),
+                              DropdownMenuItem(value: 'Shorbahana', child: Text('Shorbahana')),
+                              DropdownMenuItem(value: 'Others', child: Text('Others')),
+                            ],
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedDonationTo = val;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          if (_selectedDonationTo == 'Others') ...[
+                            TextFormField(
+                              controller: _customDonationToController,
+                              decoration: const InputDecoration(
+                                labelText: 'Specify Donation Destination *',
+                                prefixIcon: Icon(Icons.edit_note_outlined),
+                              ),
+                              validator: (v) => _selectedDonationTo == 'Others' && (v == null || v.trim().isEmpty) ? 'Required' : null,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          TextFormField(
+                            controller: _receiptNoController,
+                            decoration: const InputDecoration(
+                              labelText: 'Receipt No *',
+                              prefixIcon: Icon(Icons.receipt_long_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                      ),
               ),
-              const SizedBox(height: 16),
 
               // Handled By Field — Dropdown for Super Admin to select admin name, text field for Sub Admin
               if (isSuperAdmin && _allAdminUsers.isNotEmpty) ...[
@@ -527,7 +600,7 @@ class _AddGuestViewState extends State<AddGuestView> {
                   isExpanded: true,
                   value: _allAdminUsers.any((u) => u.name == _handledByController.text) ? _handledByController.text : null,
                   decoration: const InputDecoration(
-                    labelText: 'Handled By (Select Admin Name) *',
+                    labelText: 'Handled By *',
                     prefixIcon: Icon(Icons.badge_outlined),
                   ),
                   items: _allAdminUsers.map((u) {
@@ -620,18 +693,17 @@ class _AddGuestViewState extends State<AddGuestView> {
                     child: ElevatedButton(
                       onPressed: _isSaving ? null : _submitForm,
                       child: _isSaving
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
+                          ? const PacmanLoader.mini(width: 56, height: 20)
                           : const Text('Save Record'),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 100),
+              const SizedBox(height: 12),
             ],
+          ),
+        ),
+            ),
           ),
         ),
       ),
