@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../config/constants.dart';
 import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
+import '../../core/widgets/optimized_network_image.dart';
 import '../../core/widgets/pacman_loader.dart';
 import '../../models/guest_visit.dart';
 import '../../models/profile.dart';
@@ -99,12 +100,26 @@ class _DashboardViewState extends State<DashboardView> {
     ]);
     
     if (mounted) {
+      final stats = results[0] as Map<String, dynamic>;
+      final recent = List<Map<String, dynamic>>.from(stats['recentPhotos'] ?? []);
       setState(() {
-        _stats = results[0] as Map<String, dynamic>;
+        _stats = stats;
         _todayGuestsList = results[1] as List<GuestVisit>;
         _isLoading = false;
         _updateCachedCalculations();
       });
+      _precacheRecentPhotos(recent);
+    }
+  }
+
+  void _precacheRecentPhotos(List<Map<String, dynamic>> photos) {
+    if (!mounted) return;
+    for (final p in photos.take(10)) {
+      final url = p['photo_url']?.toString().trim() ?? '';
+      if (url.isNotEmpty) {
+        final opt = AppUtils.optimizePhotoUrl(url, width: 280, quality: 65);
+        unawaited(precacheImage(NetworkImage(opt), context).catchError((_) {}));
+      }
     }
   }
 
@@ -478,10 +493,14 @@ class _DashboardViewState extends State<DashboardView> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: hasPic
-                        ? Image.network(
-                            profile.profilePicture!,
+                        ? OptimizedNetworkImage(
+                            imageUrl: profile.profilePicture!,
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => Container(
+                            transformWidth: 120,
+                            transformQuality: 70,
+                            cacheWidth: 120,
+                            cacheHeight: 120,
+                            fallback: Container(
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(
                                   colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
@@ -1122,7 +1141,15 @@ class _DashboardViewState extends State<DashboardView> {
                                 CircleAvatar(
                                   radius: 46,
                                   backgroundColor: Colors.white,
-                                  backgroundImage: hasPic ? NetworkImage(photoUrlController.text.trim()) : null,
+                                  backgroundImage: hasPic
+                                      ? NetworkImage(
+                                          AppUtils.optimizePhotoUrl(
+                                            photoUrlController.text.trim(),
+                                            width: 200,
+                                            quality: 75,
+                                          ),
+                                        )
+                                      : null,
                                   child: !hasPic
                                       ? Text(
                                           nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'A',
@@ -1515,6 +1542,7 @@ class _DashboardViewState extends State<DashboardView> {
                                 builder: (context, gridConstraints) {
                                   final bool isCompactGrid = gridConstraints.maxWidth < 560;
                                   return GridView.builder(
+                                    cacheExtent: 360,
                                     gridDelegate: isCompactGrid
                                         ? const SliverGridDelegateWithFixedCrossAxisCount(
                                             crossAxisCount: 3,
@@ -1881,7 +1909,9 @@ class _DashboardViewState extends State<DashboardView> {
                   if (photoUrl != null && photoUrl.isNotEmpty)
                     CircleAvatar(
                       radius: 46,
-                      backgroundImage: NetworkImage(photoUrl),
+                      backgroundImage: NetworkImage(
+                        AppUtils.optimizePhotoUrl(photoUrl, width: 200, quality: 75),
+                      ),
                     )
                   else
                     CircleAvatar(
@@ -2390,7 +2420,11 @@ class _DashboardViewState extends State<DashboardView> {
                                         CircleAvatar(
                                           radius: 16,
                                           backgroundColor: AppColors.adaptiveAccent(context).withValues(alpha: 0.12),
-                                          backgroundImage: hasPic ? NetworkImage(profilePic) : null,
+                                          backgroundImage: hasPic
+                                              ? NetworkImage(
+                                                  AppUtils.optimizePhotoUrl(profilePic, width: 96, quality: 65),
+                                                )
+                                              : null,
                                           child: !hasPic
                                               ? Text(
                                                   name.isNotEmpty ? name[0].toUpperCase() : 'A',
@@ -3227,14 +3261,40 @@ class _TeamFlipGuestCardState extends State<_TeamFlipGuestCard> with SingleTicke
         fit: StackFit.expand,
         children: [
           if (photoUrl.isNotEmpty)
-            Image.network(
-              photoUrl,
+            OptimizedNetworkImage(
+              imageUrl: photoUrl,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
-              cacheWidth: 420,
-              cacheHeight: 520,
-              errorBuilder: (_, __, ___) => Center(
+              transformWidth: 280,
+              transformQuality: 65,
+              cacheWidth: 260,
+              cacheHeight: 320,
+              placeholder: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _initials(name),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        color: palette.frontText.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: palette.frontText.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              fallback: Center(
                 child: Text(
                   _initials(name),
                   style: GoogleFonts.plusJakartaSans(

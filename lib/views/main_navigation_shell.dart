@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../config/constants.dart';
 import '../core/responsive_layout.dart';
+import '../core/widgets/optimized_network_image.dart';
 import '../providers/auth_provider.dart';
 import '../providers/guest_provider.dart';
 import '../providers/theme_provider.dart';
@@ -212,10 +213,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius - 3.5),
                 child: hasProfilePic
-                    ? Image.network(
-                        profile.profilePicture!,
+                    ? OptimizedNetworkImage(
+                        imageUrl: profile.profilePicture!,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(
+                        transformWidth: 120,
+                        transformQuality: 70,
+                        cacheWidth: 120,
+                        cacheHeight: 120,
+                        fallback: Container(
                           decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],

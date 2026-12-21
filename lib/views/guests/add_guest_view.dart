@@ -90,7 +90,12 @@ class _AddGuestViewState extends State<AddGuestView> {
 
   Future<void> _pickPhoto() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1080,
+      maxHeight: 1080,
+      imageQuality: 75,
+    );
     if (pickedFile != null) {
       setState(() {
         _guestPhoto = File(pickedFile.path);

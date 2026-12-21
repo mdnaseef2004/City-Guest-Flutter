@@ -2,6 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 class AppUtils {
+  /// Rewrites public Supabase Storage object URLs to lightweight rendered thumbnails
+  /// to avoid downloading multi-megabyte originals for cards and avatars.
+  static String optimizePhotoUrl(String url, {int width = 280, int quality = 65}) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    if (!trimmed.contains('.supabase.co/storage/v1/object/public/')) {
+      return trimmed;
+    }
+    final transformed = trimmed.replaceFirst(
+      '/storage/v1/object/public/',
+      '/storage/v1/render/image/public/',
+    );
+    final sep = transformed.contains('?') ? '&' : '?';
+    return '$transformed${sep}width=$width&quality=$quality';
+  }
+
   static String formatDate(DateTime? date) {
     if (date == null) return '-';
     return DateFormat('dd MMM yyyy').format(date);
