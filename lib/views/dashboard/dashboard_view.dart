@@ -110,26 +110,28 @@ class _DashboardViewState extends State<DashboardView> {
 
   Future<void> _loadStats() async {
     final isSuperAdmin = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
-    final results = await Future.wait<dynamic>(<Future<dynamic>>[
-      GuestService.getDashboardStats(isSuperAdmin),
-      GuestService.getTodayGuests(isSuperAdmin),
-    ]);
-    
-    if (mounted) {
-      final stats = results[0] as Map<String, dynamic>;
-      final todayList = results[1] as List<GuestVisit>;
-      final recent = List<Map<String, dynamic>>.from(stats['recentPhotos'] ?? []);
-      _sessionCacheUserId = SupabaseService.currentUser?.id;
-      _sessionStatsCache = stats;
-      _sessionTodayCache = todayList;
-      setState(() {
-        _stats = stats;
-        _todayGuestsList = todayList;
-        _isLoading = false;
-        _liquidReloadSeq++;
-        _updateCachedCalculations();
-      });
-      _precacheRecentPhotos(recent);
+    try {
+      final stats = await GuestService.getDashboardStats(isSuperAdmin);
+
+      if (mounted) {
+        final todayList = List<GuestVisit>.from(stats['todayGuestsList'] ?? const <GuestVisit>[]);
+        final recent = List<Map<String, dynamic>>.from(stats['recentPhotos'] ?? []);
+        _sessionCacheUserId = SupabaseService.currentUser?.id;
+        _sessionStatsCache = stats;
+        _sessionTodayCache = todayList;
+        setState(() {
+          _stats = stats;
+          _todayGuestsList = todayList;
+          _isLoading = false;
+          _liquidReloadSeq++;
+          _updateCachedCalculations();
+        });
+        _precacheRecentPhotos(recent);
+      }
+    } catch (_) {
+      if (mounted && _isLoading) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -147,33 +149,33 @@ class _DashboardViewState extends State<DashboardView> {
   Future<void> _loadStatsSilent() async {
     if (!mounted) return;
     final isSuperAdmin = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
-    final results = await Future.wait<dynamic>(<Future<dynamic>>[
-      GuestService.getDashboardStats(isSuperAdmin),
-      GuestService.getTodayGuests(isSuperAdmin),
-    ]);
-    
-    if (mounted) {
-      final stats = results[0] as Map<String, dynamic>;
-      final todayList = results[1] as List<GuestVisit>;
-      _sessionCacheUserId = SupabaseService.currentUser?.id;
-      _sessionStatsCache = stats;
-      _sessionTodayCache = todayList;
-      final bool hasChanges = _stats.isEmpty ||
-          stats['totalGuests'] != _stats['totalGuests'] ||
-          stats['todayGuests'] != _stats['todayGuests'] ||
-          stats['totalDonations'] != _stats['totalDonations'] ||
-          stats['monthlyDonations'] != _stats['monthlyDonations'] ||
-          stats['monthlyGuestsCount'] != _stats['monthlyGuestsCount'] ||
-          todayList.length != _todayGuestsList.length ||
-          (stats['rawGuests'] as List?)?.length != (_stats['rawGuests'] as List?)?.length ||
-          (stats['recentPhotos'] as List?)?.length != (_stats['recentPhotos'] as List?)?.length;
-      if (hasChanges) {
-        setState(() {
-          _stats = stats;
-          _todayGuestsList = todayList;
-          _updateCachedCalculations();
-        });
+    try {
+      final stats = await GuestService.getDashboardStats(isSuperAdmin);
+
+      if (mounted) {
+        final todayList = List<GuestVisit>.from(stats['todayGuestsList'] ?? const <GuestVisit>[]);
+        _sessionCacheUserId = SupabaseService.currentUser?.id;
+        _sessionStatsCache = stats;
+        _sessionTodayCache = todayList;
+        final bool hasChanges = _stats.isEmpty ||
+            stats['totalGuests'] != _stats['totalGuests'] ||
+            stats['todayGuests'] != _stats['todayGuests'] ||
+            stats['totalDonations'] != _stats['totalDonations'] ||
+            stats['monthlyDonations'] != _stats['monthlyDonations'] ||
+            stats['monthlyGuestsCount'] != _stats['monthlyGuestsCount'] ||
+            todayList.length != _todayGuestsList.length ||
+            (stats['rawGuests'] as List?)?.length != (_stats['rawGuests'] as List?)?.length ||
+            (stats['recentPhotos'] as List?)?.length != (_stats['recentPhotos'] as List?)?.length;
+        if (hasChanges) {
+          setState(() {
+            _stats = stats;
+            _todayGuestsList = todayList;
+            _updateCachedCalculations();
+          });
+        }
       }
+    } catch (_) {
+      // Keep cached dashboard visible on silent refresh failures
     }
   }
 
@@ -268,45 +270,70 @@ class _DashboardViewState extends State<DashboardView> {
     return raw;
   }
 
-  // Calculate local admin performance for Sub Admin (0), Super Admin (1), or All Admins (2)
+  // Calculate local admin performance for Sub Admin (0), Super Admin (1), CRO (3), or All Admins (2)
+  // Non-super-admins strictly see only their own personal performance.
   List<Map<String, dynamic>> _calculateAdminPerformanceList() {
+    final profile = Provider.of<AuthProvider>(context, listen: false).profile;
+    final bool isSuperAdmin = _isSuperAdminUser(profile);
+    final String? currentUserId = profile?.id ?? SupabaseService.currentUser?.id;
+
+    List<Map<String, dynamic>> allUsers = List<Map<String, dynamic>>.from(_stats['allUsers'] ?? []);
+    if (!isSuperAdmin) {
+      allUsers = allUsers.where((u) => u['id']?.toString() == currentUserId).toList();
+      if (allUsers.isEmpty && profile != null) {
+        allUsers = [
+          {
+            'id': profile.id,
+            'name': profile.name,
+            'role': profile.role,
+            'profile_picture': profile.profilePicture,
+          },
+        ];
+      }
+    }
+    if (allUsers.isEmpty) return [];
+
     final List<Map<String, dynamic>> filteredGuests = _cachedFilteredGuests;
-    final List<Map<String, dynamic>> allUsers = List<Map<String, dynamic>>.from(_stats['allUsers'] ?? []);
+    final Map<String, int> counts = {};
+    final Map<String, double> sums = {};
+    final Map<String, String> lastDates = {};
+    for (final r in filteredGuests) {
+      final uid = r['created_by']?.toString() ?? '';
+      if (uid.isEmpty) continue;
+      counts[uid] = (counts[uid] ?? 0) + 1;
+      sums[uid] = (sums[uid] ?? 0.0) + ((r['donation_amount'] ?? 0) as num).toDouble();
+      final dt = r['created_at']?.toString();
+      if (dt != null && (lastDates[uid] == null || dt.compareTo(lastDates[uid]!) > 0)) {
+        lastDates[uid] = dt;
+      }
+    }
 
     List<Map<String, dynamic>> roleUsers = [];
-    if (_selectedPerfTab == 0) {
+    if (!isSuperAdmin) {
+      roleUsers = allUsers;
+    } else if (_selectedPerfTab == 0) {
       roleUsers = allUsers.where((u) => u['role'] == 'sub_admin').toList();
     } else if (_selectedPerfTab == 1) {
       roleUsers = allUsers.where((u) => u['role'] == 'super_admin').toList();
     } else if (_selectedPerfTab == 3) {
       roleUsers = allUsers.where((u) => u['role'] == 'cro').toList();
     } else {
-      roleUsers = allUsers; // All Admins (Super Admin, CRO, Sub Admin)
+      roleUsers = allUsers;
     }
 
-    List<Map<String, dynamic>> perfList = [];
-
-    for (final u in roleUsers) {
+    final List<Map<String, dynamic>> perfList = roleUsers.map((u) {
       final String uid = u['id'].toString();
       final String name = u['name'] ?? 'User';
       final String role = u['role'] ?? 'sub_admin';
-      final String? profilePic = u['profile_picture']?.toString();
-
-      final userVisits = filteredGuests.where((r) => r['created_by'] == uid).toList();
-      userVisits.sort((a, b) => (b['created_at'] ?? '').compareTo(a['created_at'] ?? ''));
-
-      final double userDonations = userVisits.fold(0.0, (s, r) => s + ((r['donation_amount'] ?? 0) as num).toDouble());
-      final String? lastEntry = userVisits.isNotEmpty ? userVisits.first['created_at']?.toString() : null;
-
-      perfList.add({
+      return {
         'name': name,
         'role': role == 'super_admin' ? 'Super Admin' : (role == 'cro' ? 'CRO' : 'Sub Admin'),
-        'profile_picture': profilePic,
-        'totalEntries': userVisits.length,
-        'totalDonations': userDonations,
-        'lastEntry': lastEntry,
-      });
-    }
+        'profile_picture': u['profile_picture']?.toString(),
+        'totalEntries': counts[uid] ?? 0,
+        'totalDonations': sums[uid] ?? 0.0,
+        'lastEntry': lastDates[uid],
+      };
+    }).toList();
 
     perfList.sort((a, b) => (b['totalEntries'] as int).compareTo(a['totalEntries'] as int));
     return perfList;
@@ -937,25 +964,23 @@ class _DashboardViewState extends State<DashboardView> {
 
                           const SizedBox(height: 22),
 
-                          // Super Admin Only Analytics Sections
-                          if (isSuperAdmin) ...[
-                            if (recentPhotos.isNotEmpty) _buildRecentPhotosSection(recentPhotos, allPhotos),
+                          // Scoped Analytics & Performance Sections (Super Admin sees global; Sub Admin sees their own entered data)
+                          if (recentPhotos.isNotEmpty) _buildRecentPhotosSection(recentPhotos, allPhotos),
 
-                            if (recentPhotos.isNotEmpty) const SizedBox(height: 22),
+                          if (recentPhotos.isNotEmpty) const SizedBox(height: 22),
 
-                            if (guestsByPlace.isNotEmpty || guestsByPurpose.isNotEmpty)
-                              _buildAnalyticsChartsGrid(guestsByPlace, guestsByPurpose),
+                          if (guestsByPlace.isNotEmpty || guestsByPurpose.isNotEmpty)
+                            _buildAnalyticsChartsGrid(guestsByPlace, guestsByPurpose),
 
-                            if (guestsByPlace.isNotEmpty || guestsByPurpose.isNotEmpty) const SizedBox(height: 24),
+                          if (guestsByPlace.isNotEmpty || guestsByPurpose.isNotEmpty) const SizedBox(height: 24),
 
-                            _buildEventAnalyticsGraph(),
+                          _buildEventAnalyticsGraph(),
 
-                            const SizedBox(height: 24),
+                          const SizedBox(height: 24),
 
-                            _buildPerformanceSection(),
+                          _buildPerformanceSection(),
 
-                            const SizedBox(height: 24),
-                          ],
+                          const SizedBox(height: 24),
 
                           // Dedicated Today's Guests Section Card
                           Container(
@@ -1608,7 +1633,7 @@ class _DashboardViewState extends State<DashboardView> {
                       return Container(
                         width: cardWidth,
                         margin: EdgeInsets.only(right: index == rowGuests.length - 1 ? 0 : gap),
-                        child: _TeamFlipGuestCard(
+                        child: TeamFlipGuestCard(
                           guest: guest,
                           paletteIndex: index,
                           onOpenDetails: () => _openGuestRecord(guest),
@@ -1634,7 +1659,7 @@ class _DashboardViewState extends State<DashboardView> {
                     return Container(
                       width: cardWidth,
                       margin: EdgeInsets.only(right: index == displayGuests.length - 1 ? 0 : gap),
-                      child: _TeamFlipGuestCard(
+                      child: TeamFlipGuestCard(
                         guest: guest,
                         paletteIndex: index,
                         onOpenDetails: () => _openGuestRecord(guest),
@@ -1742,7 +1767,7 @@ class _DashboardViewState extends State<DashboardView> {
                                     itemCount: filteredPhotos.length,
                                     itemBuilder: (context, index) {
                                       final guest = filteredPhotos[index];
-                                      return _TeamFlipGuestCard(
+                                      return TeamFlipGuestCard(
                                         guest: guest,
                                         paletteIndex: index,
                                         onOpenDetails: () {
@@ -1767,10 +1792,6 @@ class _DashboardViewState extends State<DashboardView> {
 
   // Event Analytics & Attendance Graph Section
   Widget _buildEventAnalyticsGraph() {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final profile = authProvider.profile;
-    if (!_isSuperAdminUser(profile)) return const SizedBox.shrink();
-
     final List<Map<String, dynamic>> filteredEvents = _getFilteredEvents();
 
     final Map<String, int> eventPlaceMap = {};
@@ -1967,7 +1988,10 @@ class _DashboardViewState extends State<DashboardView> {
                               ],
                               onChanged: (val) {
                                 if (val != null) {
-                                  setState(() => _eventDateFilter = val);
+                                  setState(() {
+                                    _eventDateFilter = val;
+                                    _updateCachedCalculations();
+                                  });
                                   if (val == 'custom') _selectEventCustomDateRange();
                                 }
                               },
@@ -2002,7 +2026,7 @@ class _DashboardViewState extends State<DashboardView> {
 
                 return SizedBox(
                   height: 250,
-                  child: _EventAttendanceFunnelChart(
+                  child: EventAttendanceFunnelChart(
                     stages: displayData,
                     reloadTrigger: _liquidReloadSeq,
                   ),
@@ -2025,6 +2049,7 @@ class _DashboardViewState extends State<DashboardView> {
       setState(() {
         _eventCustomStartDate = range.start;
         _eventCustomEndDate = range.end;
+        _updateCachedCalculations();
       });
     }
   }
@@ -2268,7 +2293,7 @@ class _DashboardViewState extends State<DashboardView> {
           const SizedBox(height: 12),
           SizedBox(
             height: 245,
-            child: _GuestsByPurposeInsightDonut(
+            child: GuestsByPurposeInsightDonut(
               purposes: items,
               reloadTrigger: _liquidReloadSeq,
             ),
@@ -2282,23 +2307,25 @@ class _DashboardViewState extends State<DashboardView> {
   Widget _buildPerformanceSection() {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final profile = authProvider.profile;
-    if (!_isSuperAdminUser(profile)) return const SizedBox.shrink();
+    final bool isSuperAdmin = _isSuperAdminUser(profile);
 
     final List<Map<String, dynamic>> activeList = _calculateAdminPerformance();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    String roleLabel = 'Sub Admin';
+    String roleLabel = isSuperAdmin ? 'Sub Admin' : (profile?.name ?? 'Your Performance');
     Color barColor = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF18181B);
 
-    if (_selectedPerfTab == 1) {
-      roleLabel = 'Super Admin';
-      barColor = const Color(0xFF10B981);
-    } else if (_selectedPerfTab == 2) {
-      roleLabel = 'Admin';
-      barColor = const Color(0xFF65A30D);
-    } else if (_selectedPerfTab == 3) {
-      roleLabel = 'CRO';
-      barColor = const Color(0xFF2563EB);
+    if (isSuperAdmin) {
+      if (_selectedPerfTab == 1) {
+        roleLabel = 'Super Admin';
+        barColor = const Color(0xFF10B981);
+      } else if (_selectedPerfTab == 2) {
+        roleLabel = 'Admin';
+        barColor = const Color(0xFF65A30D);
+      } else if (_selectedPerfTab == 3) {
+        roleLabel = 'CRO';
+        barColor = const Color(0xFF2563EB);
+      }
     }
 
     return Container(
@@ -2320,12 +2347,14 @@ class _DashboardViewState extends State<DashboardView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Admin Performance Analytics',
+                      isSuperAdmin ? 'Admin Performance Analytics' : 'Your Performance Dashboard',
                       style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 17, color: _charcoalText(context)),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Performance graphs & comparison table for administrators',
+                      isSuperAdmin
+                          ? 'Performance graphs & comparison table for administrators'
+                          : 'Your recorded guests, donations & personal activity',
                       style: TextStyle(color: _mutedText(context), fontSize: 13),
                     ),
                   ],
@@ -2338,7 +2367,7 @@ class _DashboardViewState extends State<DashboardView> {
                     Builder(
                       builder: (context) {
                         int activePerfFilters = 0;
-                        if (_selectedPerfTab != 0) activePerfFilters++;
+                        if (isSuperAdmin && _selectedPerfTab != 0) activePerfFilters++;
                         if (_dateFilter != 'all') activePerfFilters++;
                         return ElevatedButton.icon(
                           onPressed: () => setState(() => _isPerfFiltersExpanded = !_isPerfFiltersExpanded),
@@ -2454,46 +2483,47 @@ class _DashboardViewState extends State<DashboardView> {
                           runSpacing: 12,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            // 3 Role Tabs (Horizontal Scroll for Mobile)
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: _softTileBg(context),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _buildTabButton('👤 Sub Admin', _selectedPerfTab == 0, () {
-                                      setState(() {
-                                        _selectedPerfTab = 0;
-                                        _updateCachedCalculations();
-                                      });
-                                    }),
-                                    _buildTabButton('👑 Super Admin', _selectedPerfTab == 1, () {
-                                      setState(() {
-                                        _selectedPerfTab = 1;
-                                        _updateCachedCalculations();
-                                      });
-                                    }),
-                                    _buildTabButton('📊 All Admins', _selectedPerfTab == 2, () {
-                                      setState(() {
-                                        _selectedPerfTab = 2;
-                                        _updateCachedCalculations();
-                                      });
-                                    }),
-                                    _buildTabButton('🎧 CRO', _selectedPerfTab == 3, () {
-                                      setState(() {
-                                        _selectedPerfTab = 3;
-                                        _updateCachedCalculations();
-                                      });
-                                    }),
-                                  ],
+                            // 4 Role Tabs (Super Admin only)
+                            if (isSuperAdmin)
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: _softTileBg(context),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _buildTabButton('👤 Sub Admin', _selectedPerfTab == 0, () {
+                                        setState(() {
+                                          _selectedPerfTab = 0;
+                                          _updateCachedCalculations();
+                                        });
+                                      }),
+                                      _buildTabButton('👑 Super Admin', _selectedPerfTab == 1, () {
+                                        setState(() {
+                                          _selectedPerfTab = 1;
+                                          _updateCachedCalculations();
+                                        });
+                                      }),
+                                      _buildTabButton('📊 All Admins', _selectedPerfTab == 2, () {
+                                        setState(() {
+                                          _selectedPerfTab = 2;
+                                          _updateCachedCalculations();
+                                        });
+                                      }),
+                                      _buildTabButton('🎧 CRO', _selectedPerfTab == 3, () {
+                                        setState(() {
+                                          _selectedPerfTab = 3;
+                                          _updateCachedCalculations();
+                                        });
+                                      }),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
 
                             // Date Filter Dropdown
                             Container(
@@ -2605,8 +2635,11 @@ class _DashboardViewState extends State<DashboardView> {
                               final String? profilePic = item['profile_picture']?.toString();
                               final hasPic = profilePic != null && profilePic.trim().isNotEmpty;
                               final String? lastDateRaw = item['lastEntry']?.toString();
-                              final String lastDateStr = lastDateRaw != null && lastDateRaw.isNotEmpty
-                                  ? DateFormat('dd/MM/yyyy').format(DateTime.parse(lastDateRaw).toLocal())
+                              final DateTime? lastDt = lastDateRaw != null && lastDateRaw.isNotEmpty
+                                  ? DateTime.tryParse(lastDateRaw)?.toLocal()
+                                  : null;
+                              final String lastDateStr = lastDt != null
+                                  ? DateFormat('dd/MM/yyyy').format(lastDt)
                                   : '—';
 
                               return TableRow(
@@ -2763,7 +2796,7 @@ class _DashboardViewState extends State<DashboardView> {
 
   // Interactive EmotionWheel Chart Builder modeled after emotion-wheel-v2.tsx
   Widget _buildBarChartCard(String title, List<Map<String, dynamic>> data, {required bool isDonation, required Color color}) {
-    return _AdminEmotionWheelCard(
+    return AdminEmotionWheelCard(
       title: title,
       data: data,
       isDonation: isDonation,
@@ -3328,22 +3361,23 @@ class _TeamFlipPalette {
   });
 }
 
-class _TeamFlipGuestCard extends StatefulWidget {
+class TeamFlipGuestCard extends StatefulWidget {
   final Map<String, dynamic> guest;
   final int paletteIndex;
   final VoidCallback onOpenDetails;
 
-  const _TeamFlipGuestCard({
+  const TeamFlipGuestCard({
+    super.key,
     required this.guest,
     required this.paletteIndex,
     required this.onOpenDetails,
   });
 
   @override
-  State<_TeamFlipGuestCard> createState() => _TeamFlipGuestCardState();
+  State<TeamFlipGuestCard> createState() => _TeamFlipGuestCardState();
 }
 
-class _TeamFlipGuestCardState extends State<_TeamFlipGuestCard> with SingleTickerProviderStateMixin {
+class _TeamFlipGuestCardState extends State<TeamFlipGuestCard> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _flipAnim;
   bool _isFlipped = false;
@@ -4331,20 +4365,21 @@ class _DonutSegmentSpec {
 
 /// Interactive gradient donut chart inspired by Framer's `InteractiveInsightDonut`
 /// (`https://framer.com/m/InteractiveInsightDonut-1-Q6YAFK.js`).
-class _GuestsByPurposeInsightDonut extends StatefulWidget {
+class GuestsByPurposeInsightDonut extends StatefulWidget {
   final List<Map<String, dynamic>> purposes;
   final int reloadTrigger;
 
-  const _GuestsByPurposeInsightDonut({
+  const GuestsByPurposeInsightDonut({
+    super.key,
     required this.purposes,
     this.reloadTrigger = 0,
   });
 
   @override
-  State<_GuestsByPurposeInsightDonut> createState() => _GuestsByPurposeInsightDonutState();
+  State<GuestsByPurposeInsightDonut> createState() => _GuestsByPurposeInsightDonutState();
 }
 
-class _GuestsByPurposeInsightDonutState extends State<_GuestsByPurposeInsightDonut>
+class _GuestsByPurposeInsightDonutState extends State<GuestsByPurposeInsightDonut>
     with SingleTickerProviderStateMixin {
   late final AnimationController _introController;
   final Set<int> _hiddenIndices = {};
@@ -4370,7 +4405,7 @@ class _GuestsByPurposeInsightDonutState extends State<_GuestsByPurposeInsightDon
   }
 
   @override
-  void didUpdateWidget(covariant _GuestsByPurposeInsightDonut oldWidget) {
+  void didUpdateWidget(covariant GuestsByPurposeInsightDonut oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.purposes != widget.purposes || oldWidget.reloadTrigger != widget.reloadTrigger) {
       _hiddenIndices.clear();
@@ -4812,14 +4847,15 @@ class _WheelSegmentItem {
 /// Interactive radial sector wheel modeled after `emotion-wheel-v2.tsx` (`EmotionWheel`),
 /// featuring obsidian recessed tracks, rim-lit cobalt/cyan radial glow wedges, depth blur on
 /// non-focused wedges, spring morphing on hover/tap, and a glowing center readout pill.
-class _AdminEmotionWheelCard extends StatefulWidget {
+class AdminEmotionWheelCard extends StatefulWidget {
   final String title;
   final List<Map<String, dynamic>> data;
   final bool isDonation;
   final Color accentColor;
   final int reloadTrigger;
 
-  const _AdminEmotionWheelCard({
+  const AdminEmotionWheelCard({
+    super.key,
     required this.title,
     required this.data,
     required this.isDonation,
@@ -4828,10 +4864,10 @@ class _AdminEmotionWheelCard extends StatefulWidget {
   });
 
   @override
-  State<_AdminEmotionWheelCard> createState() => _AdminEmotionWheelCardState();
+  State<AdminEmotionWheelCard> createState() => _AdminEmotionWheelCardState();
 }
 
-class _AdminEmotionWheelCardState extends State<_AdminEmotionWheelCard>
+class _AdminEmotionWheelCardState extends State<AdminEmotionWheelCard>
     with TickerProviderStateMixin {
   late final AnimationController _introController;
   late final AnimationController _focusController;
@@ -4854,7 +4890,7 @@ class _AdminEmotionWheelCardState extends State<_AdminEmotionWheelCard>
   }
 
   @override
-  void didUpdateWidget(covariant _AdminEmotionWheelCard oldWidget) {
+  void didUpdateWidget(covariant AdminEmotionWheelCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.data != widget.data ||
         oldWidget.isDonation != widget.isDonation ||
@@ -5478,20 +5514,21 @@ class _EmotionWheelPainter extends CustomPainter {
 /// Interactive layered horizontal funnel chart modeled after `funnel-chart.tsx` (`FunnelChart`),
 /// featuring staggered entrance scaling, 3 concentric curved bezier rings per stage,
 /// hover/tap focus expansion with non-active dimming, and grouped value/percentage/label badges.
-class _EventAttendanceFunnelChart extends StatefulWidget {
+class EventAttendanceFunnelChart extends StatefulWidget {
   final List<Map<String, dynamic>> stages;
   final int reloadTrigger;
 
-  const _EventAttendanceFunnelChart({
+  const EventAttendanceFunnelChart({
+    super.key,
     required this.stages,
     this.reloadTrigger = 0,
   });
 
   @override
-  State<_EventAttendanceFunnelChart> createState() => _EventAttendanceFunnelChartState();
+  State<EventAttendanceFunnelChart> createState() => _EventAttendanceFunnelChartState();
 }
 
-class _EventAttendanceFunnelChartState extends State<_EventAttendanceFunnelChart>
+class _EventAttendanceFunnelChartState extends State<EventAttendanceFunnelChart>
     with TickerProviderStateMixin {
   late final AnimationController _introController;
   int? _hoveredIndex;
@@ -5506,7 +5543,7 @@ class _EventAttendanceFunnelChartState extends State<_EventAttendanceFunnelChart
   }
 
   @override
-  void didUpdateWidget(covariant _EventAttendanceFunnelChart oldWidget) {
+  void didUpdateWidget(covariant EventAttendanceFunnelChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.stages != widget.stages || oldWidget.reloadTrigger != widget.reloadTrigger) {
       _hoveredIndex = null;

@@ -343,59 +343,63 @@ class GuestService {
 
     final now = DateTime.now();
     final todayStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final monthStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
+    final monthPrefix = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    // 1. Prepare queries for parallel execution (including page 0 immediately!)
+    // 1. Prepare page 0 query (with exact count included — avoids separate count/today/month queries!)
+    //    For Sub Admins, skip downloading profiles and events completely since those sections are Super-Admin-only.
     const int pageSize = 1000;
     const String dashCols =
-        'id, guest_name, phone_number, place, district, purpose, donation_amount, created_at, created_by, photo_url, handled_by, remarks';
+        'id, guest_name, phone_number, place, purpose, donation_amount, created_at, created_by, photo_url, handled_by';
 
-    dynamic countBuilder = _client.from('guest_visits').select('id');
-    if (!isSuperAdmin) countBuilder = countBuilder.eq('created_by', user.id);
-
-    dynamic todayBuilder = _client.from('guest_visits').select('id').gte('created_at', '${todayStr}T00:00:00.000Z');
-    if (!isSuperAdmin) todayBuilder = todayBuilder.eq('created_by', user.id);
-
-    dynamic monthBuilder = _client.from('guest_visits').select('donation_amount').gte('created_at', '${monthStr}T00:00:00.000Z');
-    if (!isSuperAdmin) monthBuilder = monthBuilder.eq('created_by', user.id);
-
-    dynamic firstPageBuilder = _client
-        .from('guest_visits')
-        .select(dashCols)
+    var firstFilter = _client.from('guest_visits').select(dashCols);
+    if (!isSuperAdmin) {
+      firstFilter = firstFilter.eq('created_by', user.id);
+    }
+    final firstPageQuery = firstFilter
         .order('created_at', ascending: false)
-        .range(0, pageSize - 1);
-    if (!isSuperAdmin) firstPageBuilder = firstPageBuilder.eq('created_by', user.id);
+        .range(0, pageSize - 1)
+        .count(CountOption.exact);
 
-    // 2. Execute base queries + page 0 concurrently in parallel
+    var profileFilter = _client
+        .from('profiles')
+        .select('id, name, role, profile_picture, is_active');
+    if (!isSuperAdmin) {
+      profileFilter = profileFilter.eq('id', user.id);
+    }
+
+    var eventFilter = _client
+        .from('events')
+        .select('id, event_place, event_name, members_count, event_date, created_at');
+    if (!isSuperAdmin) {
+      eventFilter = eventFilter.eq('created_by', user.id);
+    }
+
     final results = await Future.wait<dynamic>(<Future<dynamic>>[
-      countBuilder.count(CountOption.exact),
-      todayBuilder.count(CountOption.exact),
-      monthBuilder,
-      _client.from('profiles').select('id, name, role, profile_picture, is_active'),
-      _client.from('events').select('id, event_place, event_name, members_count, event_date, created_at'),
-      firstPageBuilder,
+      firstPageQuery,
+      profileFilter,
+      eventFilter,
     ]);
+    final PostgrestResponse firstResp = results[0] as PostgrestResponse;
+    final List<Map<String, dynamic>> usersList = (results[1] as List).cast<Map<String, dynamic>>();
+    final List<Map<String, dynamic>> eventsList = (results[2] as List).cast<Map<String, dynamic>>();
 
-    final PostgrestResponse countRes = results[0] as PostgrestResponse;
-    final PostgrestResponse todayRes = results[1] as PostgrestResponse;
-    final List monthList = results[2] as List;
-    final List usersList = (results[3] as List).cast<Map<String, dynamic>>();
-    final List<Map<String, dynamic>> eventsList = (results[4] as List).cast<Map<String, dynamic>>();
-    final List<Map<String, dynamic>> firstPage = (results[5] as List).cast<Map<String, dynamic>>();
-
-    // 3. Fetch any remaining pages IN PARALLEL using exact count instead of slow sequential loop
+    final List<Map<String, dynamic>> firstPage = (firstResp.data as List).cast<Map<String, dynamic>>();
     final List<Map<String, dynamic>> allRows = List<Map<String, dynamic>>.from(firstPage);
-    final int totalRows = countRes.count;
+    final int totalRows = firstResp.count;
+
+    // 2. Fetch any remaining pages IN PARALLEL using exact count instead of sequential pagination
     if (firstPage.length == pageSize && totalRows > pageSize) {
       final List<Future<dynamic>> remainingFutures = [];
       for (int offset = pageSize; offset < totalRows; offset += pageSize) {
-        dynamic pageBuilder = _client
-            .from('guest_visits')
-            .select(dashCols)
-            .order('created_at', ascending: false)
-            .range(offset, offset + pageSize - 1);
-        if (!isSuperAdmin) pageBuilder = pageBuilder.eq('created_by', user.id);
-        remainingFutures.add(pageBuilder);
+        var pageFilter = _client.from('guest_visits').select(dashCols);
+        if (!isSuperAdmin) {
+          pageFilter = pageFilter.eq('created_by', user.id);
+        }
+        remainingFutures.add(
+          pageFilter
+              .order('created_at', ascending: false)
+              .range(offset, offset + pageSize - 1),
+        );
       }
       final extraPages = await Future.wait<dynamic>(remainingFutures);
       for (final page in extraPages) {
@@ -403,9 +407,7 @@ class GuestService {
       }
     }
 
-    final double monthlyDonations = monthList.fold(0.0, (sum, x) => sum + ((x['donation_amount'] ?? 0) as num).toDouble());
-
-    // 3. Process Events Data for Event Graph
+    // 3. Process Events Data (Super Admin only)
     final Map<String, int> eventPlaceMap = {};
     int totalEventMembers = 0;
     for (final ev in eventsList) {
@@ -420,48 +422,75 @@ class GuestService {
         .toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
-    // 4. Calculate total donations sum across rows
+    // 4. Single-pass aggregation across allRows (already ordered created_at DESC)
     double totalDonations = 0.0;
-    for (final r in allRows) {
-      totalDonations += ((r['donation_amount'] ?? 0) as num).toDouble();
-    }
-
-    // 7. Guests by Place Breakdown
+    double monthlyDonations = 0.0;
+    int monthlyGuestsCount = 0;
+    int todayCount = 0;
+    final List<GuestVisit> todayGuestsList = [];
     final Map<String, int> placeMap = {};
+    final Map<String, int> purposeMap = {};
+    final List<Map<String, dynamic>> recentPhotos = [];
+    final Map<String, int> userCounts = {};
+    final Map<String, double> userDonations = {};
+    final Map<String, String> userLastEntry = {};
+
     for (final r in allRows) {
+      final double don = ((r['donation_amount'] ?? 0) as num).toDouble();
+      totalDonations += don;
+
+      final String createdAt = r['created_at']?.toString() ?? '';
+      final dt = DateTime.tryParse(createdAt)?.toLocal();
+      final String localDateStr = dt != null
+          ? '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'
+          : createdAt.split('T').first;
+
+      if (localDateStr == todayStr) {
+        todayCount++;
+        todayGuestsList.add(GuestVisit.fromJson(r));
+      }
+      if (localDateStr.startsWith(monthPrefix)) {
+        monthlyGuestsCount++;
+        monthlyDonations += don;
+      }
+
       final String place = r['place']?.toString() ?? '';
       if (place.isNotEmpty) {
         placeMap[place] = (placeMap[place] ?? 0) + 1;
       }
+
+      final String purpose = r['purpose']?.toString() ?? '';
+      if (purpose.isNotEmpty) {
+        purposeMap[purpose] = (purposeMap[purpose] ?? 0) + 1;
+      }
+
+      final photoUrl = r['photo_url'];
+      if (photoUrl != null && photoUrl.toString().trim().isNotEmpty) {
+        recentPhotos.add(r);
+      }
+
+      final String creator = r['created_by']?.toString() ?? '';
+      if (creator.isNotEmpty) {
+        userCounts[creator] = (userCounts[creator] ?? 0) + 1;
+        userDonations[creator] = (userDonations[creator] ?? 0.0) + don;
+        userLastEntry.putIfAbsent(creator, () => createdAt);
+      }
     }
+
     final List<Map<String, dynamic>> guestsByPlace = placeMap.entries
         .map((e) => {'place': e.key, 'count': e.value})
         .toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
     final List<Map<String, dynamic>> topPlaces = guestsByPlace.take(10).toList();
 
-    // 8. Guests by Purpose Breakdown
-    final Map<String, int> purposeMap = {};
-    for (final r in allRows) {
-      final String purpose = r['purpose']?.toString() ?? '';
-      if (purpose.isNotEmpty) {
-        purposeMap[purpose] = (purposeMap[purpose] ?? 0) + 1;
-      }
-    }
     final List<Map<String, dynamic>> guestsByPurpose = purposeMap.entries
         .map((e) => {'purpose': e.key, 'count': e.value})
         .toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
-    // 9. Recent Guest Photos (with photo_url)
-    final List<Map<String, dynamic>> recentPhotos = allRows
-        .where((r) => r['photo_url'] != null && r['photo_url'].toString().trim().isNotEmpty)
-        .toList()
-      ..sort((a, b) => (b['created_at'] ?? '').compareTo(a['created_at'] ?? ''));
-
-    // 10. Admin Performance (subAdminPerf & superAdminPerf with profile_picture & lastEntry date)
-    List<Map<String, dynamic>> subAdminPerf = [];
-    List<Map<String, dynamic>> superAdminPerf = [];
+    // 5. Admin Performance (O(U) lookup via single-pass maps, Super Admin only)
+    final List<Map<String, dynamic>> subAdminPerf = [];
+    final List<Map<String, dynamic>> superAdminPerf = [];
 
     for (final u in usersList) {
       final String uid = u['id'].toString();
@@ -469,20 +498,14 @@ class GuestService {
       final String role = u['role'] ?? 'sub_admin';
       final String? profilePic = u['profile_picture']?.toString();
 
-      final userVisits = allRows.where((r) => r['created_by'] == uid).toList();
-      userVisits.sort((a, b) => (b['created_at'] ?? '').compareTo(a['created_at'] ?? ''));
-
-      final double userDonationsSum = userVisits.fold(0.0, (s, r) => s + ((r['donation_amount'] ?? 0) as num).toDouble());
-      final String? lastEntryDate = userVisits.isNotEmpty ? userVisits.first['created_at']?.toString() : null;
-
       final perfItem = {
         'id': uid,
         'name': name,
         'role': role,
         'profile_picture': profilePic,
-        'totalEntries': userVisits.length,
-        'totalDonations': userDonationsSum,
-        'lastEntry': lastEntryDate,
+        'totalEntries': userCounts[uid] ?? 0,
+        'totalDonations': userDonations[uid] ?? 0.0,
+        'lastEntry': userLastEntry[uid],
       };
 
       if (role == 'super_admin') {
@@ -496,11 +519,12 @@ class GuestService {
     superAdminPerf.sort((a, b) => (b['totalEntries'] as int).compareTo(a['totalEntries'] as int));
 
     return {
-      'totalGuests': countRes.count,
-      'todayGuests': todayRes.count,
+      'totalGuests': totalRows,
+      'todayGuests': todayCount,
+      'todayGuestsList': todayGuestsList,
       'totalDonations': totalDonations,
       'monthlyDonations': monthlyDonations,
-      'monthlyGuestsCount': monthList.length,
+      'monthlyGuestsCount': monthlyGuestsCount,
       'guestsByPlace': topPlaces,
       'guestsByPurpose': guestsByPurpose,
       'recentPhotos': recentPhotos.take(20).toList(),
@@ -536,34 +560,35 @@ class GuestService {
     Future<List<Map<String, dynamic>>> fetchGuestRows({String? orFilter}) async {
       const int pageSize = 1000;
       const String cols =
-          'id, guest_name, phone_number, place, donation_amount, created_at, created_by, photo_url, handled_by';
-      dynamic firstBuilder = _client
-          .from('guest_visits')
-          .select(cols)
-          .order('created_at', ascending: false);
+          'id, guest_name, phone_number, place, purpose, donation_amount, created_at, created_by, photo_url, handled_by';
+      var firstFilter = _client.from('guest_visits').select(cols);
       if (!isSuperAdmin) {
-        firstBuilder = firstBuilder.eq('created_by', user.id);
+        firstFilter = firstFilter.eq('created_by', user.id);
       } else if (orFilter != null && orFilter.isNotEmpty) {
-        firstBuilder = firstBuilder.or(orFilter);
+        firstFilter = firstFilter.or(orFilter);
       }
 
-      final firstResp = await firstBuilder.range(0, pageSize - 1).count(CountOption.exact);
+      final firstResp = await firstFilter
+          .order('created_at', ascending: false)
+          .range(0, pageSize - 1)
+          .count(CountOption.exact);
       final List<Map<String, dynamic>> rows = (firstResp.data as List).cast<Map<String, dynamic>>();
-      final int total = firstResp.count ?? rows.length;
+      final int total = firstResp.count;
 
       if (total > pageSize && rows.length == pageSize) {
         final List<Future<dynamic>> pageFutures = [];
         for (int offset = pageSize; offset < total; offset += pageSize) {
-          dynamic pageBuilder = _client
-              .from('guest_visits')
-              .select(cols)
-              .order('created_at', ascending: false);
+          var pageFilter = _client.from('guest_visits').select(cols);
           if (!isSuperAdmin) {
-            pageBuilder = pageBuilder.eq('created_by', user.id);
+            pageFilter = pageFilter.eq('created_by', user.id);
           } else if (orFilter != null && orFilter.isNotEmpty) {
-            pageBuilder = pageBuilder.or(orFilter);
+            pageFilter = pageFilter.or(orFilter);
           }
-          pageFutures.add(pageBuilder.range(offset, offset + pageSize - 1));
+          pageFutures.add(
+            pageFilter
+                .order('created_at', ascending: false)
+                .range(offset, offset + pageSize - 1),
+          );
         }
         final extraPages = await Future.wait(pageFutures);
         for (final page in extraPages) {
@@ -575,22 +600,33 @@ class GuestService {
 
     late final List<Map<String, dynamic>> croUsersRaw;
     late final List<Map<String, dynamic>> allRows;
+    late final List<Map<String, dynamic>> eventsList;
 
-    final croProfilesFuture = _client
+    const String eventCols =
+        'id, event_place, event_name, members_count, event_date, created_at, created_by';
+
+    var croProfilesQuery = _client
         .from('profiles')
-        .select('id, name, email, role, is_active, profile_picture')
-        .eq('role', 'cro');
+        .select('id, name, email, role, is_active, profile_picture');
+    if (!isSuperAdmin) {
+      // CRO admins only see their own profile & performance
+      croProfilesQuery = croProfilesQuery.eq('id', user.id);
+    } else {
+      croProfilesQuery = croProfilesQuery.eq('role', 'cro');
+    }
 
     if (!isSuperAdmin) {
-      // Non-super-admin CROs only see their own rows — fetch profiles & visits in parallel!
+      // Non-super-admin CROs strictly see only their own entered guests, events & profile — run in parallel!
       final results = await Future.wait<dynamic>([
-        croProfilesFuture,
+        croProfilesQuery,
         fetchGuestRows(),
+        _client.from('events').select(eventCols).eq('created_by', user.id),
       ]);
       croUsersRaw = (results[0] as List).cast<Map<String, dynamic>>();
       allRows = results[1] as List<Map<String, dynamic>>;
+      eventsList = (results[2] as List).cast<Map<String, dynamic>>();
     } else {
-      croUsersRaw = (await croProfilesFuture as List).cast<Map<String, dynamic>>();
+      croUsersRaw = (await croProfilesQuery as List).cast<Map<String, dynamic>>();
       if (croUsersRaw.isEmpty) {
         return {
           'totalGuests': 0,
@@ -599,11 +635,16 @@ class GuestService {
           'monthlyDonations': 0.0,
           'monthlyGuestsCount': 0,
           'guestsByPlace': <Map<String, dynamic>>[],
+          'guestsByPurpose': <Map<String, dynamic>>[],
           'recentPhotos': <Map<String, dynamic>>[],
+          'allPhotos': <Map<String, dynamic>>[],
           'todayGuestsList': <Map<String, dynamic>>[],
           'croPerf': <Map<String, dynamic>>[],
           'croUsers': croUsersRaw,
           'rawGuests': <Map<String, dynamic>>[],
+          'eventsGraphData': <Map<String, dynamic>>[],
+          'totalEventMembers': 0,
+          'rawEvents': <Map<String, dynamic>>[],
         };
       }
 
@@ -622,12 +663,22 @@ class GuestService {
         }
       }
 
-      try {
-        allRows = await fetchGuestRows(orFilter: orParts.join(','));
-      } catch (_) {
-        // Fallback to parallel full-table fetch if PostgREST OR filter fails on unusual characters
-        allRows = await fetchGuestRows();
+      Future<List<Map<String, dynamic>>> fetchGuestsSafe() async {
+        try {
+          return await fetchGuestRows(orFilter: orParts.join(','));
+        } catch (_) {
+          return await fetchGuestRows();
+        }
       }
+
+      final results = await Future.wait<dynamic>([
+        fetchGuestsSafe(),
+        croIdsForFilter.isNotEmpty
+            ? _client.from('events').select(eventCols).inFilter('created_by', croIdsForFilter.toList())
+            : Future.value(<Map<String, dynamic>>[]),
+      ]);
+      allRows = results[0] as List<Map<String, dynamic>>;
+      eventsList = (results[1] as List).cast<Map<String, dynamic>>();
     }
 
     final Set<String> croIds = croUsersRaw.map((u) => u['id'].toString()).toSet();
@@ -649,6 +700,7 @@ class GuestService {
     double totalDonations = 0.0;
     double monthlyDonations = 0.0;
     final Map<String, int> placeMap = {};
+    final Map<String, int> purposeMap = {};
     final List<Map<String, dynamic>> todayGuests = [];
     final List<Map<String, dynamic>> recentPhotos = [];
 
@@ -676,6 +728,11 @@ class GuestService {
         placeMap[place] = (placeMap[place] ?? 0) + 1;
       }
 
+      final String purpose = (r['purpose']?.toString() ?? '').trim();
+      if (purpose.isNotEmpty) {
+        purposeMap[purpose] = (purposeMap[purpose] ?? 0) + 1;
+      }
+
       final String photo = (r['photo_url']?.toString() ?? '').trim();
       if (photo.isNotEmpty) {
         recentPhotos.add(r);
@@ -687,20 +744,41 @@ class GuestService {
         .toList()
       ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
 
+    final List<Map<String, dynamic>> guestsByPurpose = purposeMap.entries
+        .map((e) => {'purpose': e.key, 'count': e.value})
+        .toList()
+      ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+
+    final Map<String, int> eventPlaceMap = {};
+    int totalEventMembers = 0;
+    for (final ev in eventsList) {
+      final String place = ev['event_place']?.toString() ?? ev['event_name']?.toString() ?? 'Main Campus';
+      final int count = ((ev['members_count'] ?? 1) as num).toInt();
+      totalEventMembers += count;
+      eventPlaceMap[place] = (eventPlaceMap[place] ?? 0) + (count > 0 ? count : 1);
+    }
+    final List<Map<String, dynamic>> eventsGraphData = eventPlaceMap.entries
+        .map((e) => {'label': e.key, 'count': e.value})
+        .toList()
+      ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+
     final List<Map<String, dynamic>> croPerf = [];
     for (final u in croUsersRaw) {
       final String uid = u['id'].toString();
       final String name = u['name']?.toString() ?? 'CRO';
       final String nameLower = name.trim().toLowerCase();
-      final userVisits = croRows.where((r) {
-        return r['created_by']?.toString() == uid ||
-            (r['handled_by']?.toString() ?? '').trim().toLowerCase() == nameLower;
-      }).toList();
-
-      final double userDonationsSum =
-          userVisits.fold(0.0, (s, r) => s + ((r['donation_amount'] ?? 0) as num).toDouble());
-      final String? lastEntryDate =
-          userVisits.isNotEmpty ? userVisits.first['created_at']?.toString() : null;
+      int entryCount = 0;
+      double userDonationsSum = 0.0;
+      String? lastEntryDate;
+      for (final r in croRows) {
+        final bool match = r['created_by']?.toString() == uid ||
+            (isSuperAdmin && (r['handled_by']?.toString() ?? '').trim().toLowerCase() == nameLower);
+        if (match) {
+          entryCount++;
+          userDonationsSum += ((r['donation_amount'] ?? 0) as num).toDouble();
+          lastEntryDate ??= r['created_at']?.toString();
+        }
+      }
 
       croPerf.add({
         'id': uid,
@@ -709,7 +787,7 @@ class GuestService {
         'role': 'cro',
         'is_active': u['is_active'] ?? true,
         'profile_picture': u['profile_picture']?.toString(),
-        'totalEntries': userVisits.length,
+        'totalEntries': entryCount,
         'totalDonations': userDonationsSum,
         'lastEntry': lastEntryDate,
       });
@@ -723,11 +801,16 @@ class GuestService {
       'monthlyDonations': monthlyDonations,
       'monthlyGuestsCount': monthlyCount,
       'guestsByPlace': guestsByPlace.take(10).toList(),
-      'recentPhotos': recentPhotos.take(15).toList(),
+      'guestsByPurpose': guestsByPurpose,
+      'recentPhotos': recentPhotos.take(20).toList(),
+      'allPhotos': recentPhotos,
       'todayGuestsList': todayGuests,
       'croPerf': croPerf,
       'croUsers': croUsersRaw,
       'rawGuests': croRows,
+      'eventsGraphData': eventsGraphData,
+      'totalEventMembers': totalEventMembers,
+      'rawEvents': eventsList,
     };
   }
 }

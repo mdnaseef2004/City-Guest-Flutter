@@ -6,12 +6,12 @@ import 'package:provider/provider.dart';
 import '../../config/constants.dart';
 import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
-import '../../core/widgets/optimized_network_image.dart';
 import '../../core/widgets/pacman_loader.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/guest_service.dart';
 import '../../services/supabase_service.dart';
+import '../dashboard/dashboard_view.dart';
 import '../guests/add_guest_view.dart';
 
 class CroDashboardView extends StatefulWidget {
@@ -41,6 +41,10 @@ class _CroDashboardViewState extends State<CroDashboardView> {
   bool _isLoading = true;
   int _reloadSeq = 0;
   Map<String, dynamic> _stats = {};
+  String _eventDateFilter = 'all';
+  DateTime? _eventCustomStartDate;
+  DateTime? _eventCustomEndDate;
+  bool _isEventFiltersExpanded = false;
 
   @override
   void initState() {
@@ -102,6 +106,173 @@ class _CroDashboardViewState extends State<CroDashboardView> {
     );
   }
 
+  List<Map<String, dynamic>> _getFilteredEvents() {
+    final List<Map<String, dynamic>> raw = List<Map<String, dynamic>>.from(_stats['rawEvents'] ?? []);
+    if (_eventDateFilter == 'all') return raw;
+
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+    final yesterdayEnd = DateTime(yesterdayStart.year, yesterdayStart.month, yesterdayStart.day, 23, 59, 59);
+
+    if (_eventDateFilter == 'today') {
+      return raw.where((x) {
+        final dt = DateTime.tryParse(x['event_date']?.toString() ?? x['created_at']?.toString() ?? '')?.toLocal();
+        return dt != null && dt.year == now.year && dt.month == now.month && dt.day == now.day;
+      }).toList();
+    }
+    if (_eventDateFilter == 'yesterday') {
+      return raw.where((x) {
+        final dt = DateTime.tryParse(x['event_date']?.toString() ?? x['created_at']?.toString() ?? '')?.toLocal();
+        return dt != null &&
+            dt.isAfter(yesterdayStart.subtract(const Duration(seconds: 1))) &&
+            dt.isBefore(yesterdayEnd.add(const Duration(seconds: 1)));
+      }).toList();
+    }
+    if (_eventDateFilter == 'month') {
+      final monthStart = DateTime(now.year, now.month, 1);
+      return raw.where((x) {
+        final dt = DateTime.tryParse(x['event_date']?.toString() ?? x['created_at']?.toString() ?? '')?.toLocal();
+        return dt != null && dt.isAfter(monthStart.subtract(const Duration(seconds: 1)));
+      }).toList();
+    }
+    if (_eventDateFilter == 'custom' && _eventCustomStartDate != null && _eventCustomEndDate != null) {
+      final start = DateTime(_eventCustomStartDate!.year, _eventCustomStartDate!.month, _eventCustomStartDate!.day);
+      final end = DateTime(_eventCustomEndDate!.year, _eventCustomEndDate!.month, _eventCustomEndDate!.day, 23, 59, 59);
+      return raw.where((x) {
+        final dt = DateTime.tryParse(x['event_date']?.toString() ?? x['created_at']?.toString() ?? '')?.toLocal();
+        return dt != null &&
+            dt.isAfter(start.subtract(const Duration(seconds: 1))) &&
+            dt.isBefore(end.add(const Duration(seconds: 1)));
+      }).toList();
+    }
+    return raw;
+  }
+
+  Future<void> _selectEventCustomDateRange() async {
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (range != null) {
+      setState(() {
+        _eventCustomStartDate = range.start;
+        _eventCustomEndDate = range.end;
+      });
+    }
+  }
+
+  void _showAllPhotosGalleryDialog(List<Map<String, dynamic>> photos) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        String searchQuery = '';
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final filteredPhotos = photos.where((p) {
+              final name = p['guest_name']?.toString().toLowerCase() ?? '';
+              final place = p['place']?.toString().toLowerCase() ?? '';
+              final q = searchQuery.toLowerCase().trim();
+              return q.isEmpty || name.contains(q) || place.contains(q);
+            }).toList();
+
+            return Dialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              insetPadding: const EdgeInsets.all(20),
+              child: Container(
+                width: 900,
+                height: 650,
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(Icons.photo_library_outlined, color: AppColors.adaptiveAccent(ctx), size: 22),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'CRO Guest Photo Gallery (${filteredPhotos.length} Photos)',
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(ctx),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Search guests by name or place...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onChanged: (val) => setDialogState(() => searchQuery = val),
+                    ),
+                    const SizedBox(height: 20),
+                    Expanded(
+                      child: filteredPhotos.isEmpty
+                          ? const Center(
+                              child: Text('No photos matching search.', style: TextStyle(color: AppColors.textSecondary)),
+                            )
+                          : LayoutBuilder(
+                              builder: (ctx, gridConstraints) {
+                                final bool isCompactGrid = gridConstraints.maxWidth < 560;
+                                return GridView.builder(
+                                  cacheExtent: 360,
+                                  gridDelegate: isCompactGrid
+                                      ? const SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 3,
+                                          mainAxisSpacing: 8,
+                                          crossAxisSpacing: 8,
+                                          childAspectRatio: 0.78,
+                                        )
+                                      : const SliverGridDelegateWithMaxCrossAxisExtent(
+                                          maxCrossAxisExtent: 120,
+                                          mainAxisSpacing: 10,
+                                          crossAxisSpacing: 10,
+                                          childAspectRatio: 0.78,
+                                        ),
+                                  itemCount: filteredPhotos.length,
+                                  itemBuilder: (ctx, index) {
+                                    final guest = filteredPhotos[index];
+                                    return TeamFlipGuestCard(
+                                      guest: guest,
+                                      paletteIndex: index,
+                                      onOpenDetails: () {
+                                        Navigator.pop(ctx);
+                                        widget.onOpenGuestRecord?.call(guest);
+                                      },
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
@@ -118,8 +289,51 @@ class _CroDashboardViewState extends State<CroDashboardView> {
     final int monthlyGuests = ((_stats['monthlyGuestsCount'] ?? 0) as num).toInt();
     final List<Map<String, dynamic>> croPerf = List<Map<String, dynamic>>.from(_stats['croPerf'] ?? []);
     final List<Map<String, dynamic>> places = List<Map<String, dynamic>>.from(_stats['guestsByPlace'] ?? []);
+    final List<Map<String, dynamic>> purposes = List<Map<String, dynamic>>.from(_stats['guestsByPurpose'] ?? []);
     final List<Map<String, dynamic>> recentPhotos = List<Map<String, dynamic>>.from(_stats['recentPhotos'] ?? []);
+    final List<Map<String, dynamic>> allPhotos = List<Map<String, dynamic>>.from(_stats['allPhotos'] ?? recentPhotos);
     final List<Map<String, dynamic>> todayList = List<Map<String, dynamic>>.from(_stats['todayGuestsList'] ?? []);
+
+    final String? currentUid = profile?.id ?? SupabaseService.currentUser?.id;
+    List<Map<String, dynamic>> scopedPerf = isSuperAdmin
+        ? croPerf
+        : croPerf.where((c) => c['id']?.toString() == currentUid).toList();
+    if (!isSuperAdmin && scopedPerf.isEmpty && profile != null) {
+      scopedPerf = [
+        {
+          'id': profile.id,
+          'name': profile.name,
+          'email': profile.email,
+          'role': 'cro',
+          'is_active': profile.isActive,
+          'profile_picture': profile.profilePicture,
+          'totalEntries': totalGuests,
+          'totalDonations': totalDonations,
+          'lastEntry': todayList.isNotEmpty ? todayList.first['created_at'] : null,
+        },
+      ];
+    }
+
+    final List<Map<String, dynamic>> filteredEvents = _getFilteredEvents();
+    final Map<String, int> eventPlaceMap = {};
+    int totalEventMembers = 0;
+    for (final ev in filteredEvents) {
+      final String place = ev['event_place']?.toString() ?? ev['event_name']?.toString() ?? 'Main Campus';
+      final int count = ((ev['members_count'] ?? 1) as num).toInt();
+      totalEventMembers += count;
+      eventPlaceMap[place] = (eventPlaceMap[place] ?? 0) + (count > 0 ? count : 1);
+    }
+    final List<Map<String, dynamic>> eventsGraphData = eventPlaceMap.entries
+        .map((e) => {'label': e.key, 'count': e.value})
+        .toList()
+      ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+
+    final List<Map<String, dynamic>> mappedPlaces = places
+        .map((p) => {
+              'purpose': p['place']?.toString() ?? 'Unknown',
+              'count': p['count'] ?? 0,
+            })
+        .toList();
 
     final now = DateTime.now();
     final currentMonthName = DateFormat('MMMM yyyy').format(now);
@@ -489,93 +703,6 @@ class _CroDashboardViewState extends State<CroDashboardView> {
                       const SizedBox(height: 20),
                       Container(
                         decoration: _warmCardDecoration(context, radius: 22),
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Recent CRO Guest Photos',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
-                                color: _charcoalText(context),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              height: 126,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: recentPhotos.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                                itemBuilder: (context, idx) {
-                                  final g = recentPhotos[idx];
-                                  final photoUrl = g['photo_url']?.toString() ?? '';
-                                  final name = g['guest_name']?.toString() ?? 'Guest';
-                                  return GestureDetector(
-                                    onTap: () => widget.onOpenGuestRecord?.call(g),
-                                    child: Container(
-                                      width: 104,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(14),
-                                        color: _softTileBg(context),
-                                      ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          OptimizedNetworkImage(
-                                            imageUrl: photoUrl,
-                                            fit: BoxFit.cover,
-                                            transformWidth: 240,
-                                            transformQuality: 65,
-                                            cacheWidth: 220,
-                                            cacheHeight: 260,
-                                          ),
-                                          Positioned(
-                                            left: 0,
-                                            right: 0,
-                                            bottom: 0,
-                                            child: Container(
-                                              padding: const EdgeInsets.fromLTRB(6, 16, 6, 6),
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  begin: Alignment.topCenter,
-                                                  end: Alignment.bottomCenter,
-                                                  colors: [
-                                                    Colors.transparent,
-                                                    Colors.black.withValues(alpha: 0.85),
-                                                  ],
-                                                ),
-                                              ),
-                                              child: Text(
-                                                name,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    if (isSuperAdmin) ...[
-                      const SizedBox(height: 20),
-                      Container(
-                        decoration: _warmCardDecoration(context, radius: 22),
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -583,98 +710,535 @@ class _CroDashboardViewState extends State<CroDashboardView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  'Customer Relation Officers Performance',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                    color: _charcoalText(context),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        isSuperAdmin ? 'Recent CRO Guest Photos' : 'Your Added Guest Photos',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 17,
+                                          color: _charcoalText(context),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Hover or tap any card to flip for guest details',
+                                        style: TextStyle(fontSize: 12, color: _mutedText(context)),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                if (widget.onOpenCroReports != null)
-                                  TextButton.icon(
-                                    onPressed: widget.onOpenCroReports,
-                                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                                    label: const Text('CRO Reports'),
+                                TextButton.icon(
+                                  onPressed: () => _showAllPhotosGalleryDialog(allPhotos),
+                                  icon: const Icon(Icons.collections_outlined, size: 16),
+                                  label: Text('View All (${allPhotos.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: const Color(0xFF059669),
+                                    backgroundColor: _softTileBg(context),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 12),
-                            if (croPerf.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 18),
-                                child: Center(
-                                  child: Text(
-                                    'No Customer Relation Officer accounts created yet. Create one in Users → Create CRO ID.',
-                                    style: TextStyle(color: _mutedText(context), fontSize: 13),
+                            LayoutBuilder(
+                              builder: (context, rowConstraints) {
+                                final bool isDesktopView = ResponsiveLayout.isDesktop(context);
+                                final bool isTabletView = ResponsiveLayout.isTablet(context);
+                                final bool isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+
+                                if (isDesktopView || isTabletView) {
+                                  final int targetCount = isDesktopView
+                                      ? (rowConstraints.maxWidth >= 960 ? 10 : 9)
+                                      : (isLandscape ? 9 : 6);
+                                  final List<Map<String, dynamic>> rowGuests = recentPhotos.take(targetCount).toList();
+                                  const double gap = 10.0;
+                                  final double maxFitWidth =
+                                      ((rowConstraints.maxWidth - gap * (targetCount - 1)) / targetCount);
+                                  final double cardWidth = maxFitWidth.clamp(56.0, 180.0);
+                                  final double cardHeight = (cardWidth * 1.22).clamp(112.0, 152.0);
+
+                                  return SizedBox(
+                                    height: cardHeight,
+                                    child: Row(
+                                      children: List.generate(rowGuests.length, (index) {
+                                        final guest = rowGuests[index];
+                                        return Container(
+                                          width: cardWidth,
+                                          margin: EdgeInsets.only(right: index == rowGuests.length - 1 ? 0 : gap),
+                                          child: TeamFlipGuestCard(
+                                            guest: guest,
+                                            paletteIndex: index,
+                                            onOpenDetails: () => widget.onOpenGuestRecord?.call(guest),
+                                          ),
+                                        );
+                                      }),
+                                    ),
+                                  );
+                                }
+
+                                const double gap = 8.0;
+                                final double cardWidth = ((rowConstraints.maxWidth - gap * 2) / 3).clamp(80.0, 120.0);
+                                const double cardHeight = 118.0;
+
+                                return SizedBox(
+                                  height: cardHeight,
+                                  child: ListView.builder(
+                                    scrollDirection: Axis.horizontal,
+                                    physics: const BouncingScrollPhysics(),
+                                    itemCount: recentPhotos.length,
+                                    itemBuilder: (context, index) {
+                                      final guest = recentPhotos[index];
+                                      return Container(
+                                        width: cardWidth,
+                                        margin: EdgeInsets.only(right: index == recentPhotos.length - 1 ? 0 : gap),
+                                        child: TeamFlipGuestCard(
+                                          guest: guest,
+                                          paletteIndex: index,
+                                          onOpenDetails: () => widget.onOpenGuestRecord?.call(guest),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                ),
-                              )
-                            else
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DataTable(
-                                  headingRowColor: WidgetStateProperty.all(_softTileBg(context)),
-                                  columns: const [
-                                    DataColumn(label: Text('CRO Name', style: TextStyle(fontWeight: FontWeight.bold))),
-                                    DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                                    DataColumn(label: Text('Guests', style: TextStyle(fontWeight: FontWeight.bold))),
-                                    DataColumn(label: Text('Donations', style: TextStyle(fontWeight: FontWeight.bold))),
-                                    DataColumn(label: Text('Last Entry', style: TextStyle(fontWeight: FontWeight.bold))),
-                                  ],
-                                  rows: croPerf.map((c) {
-                                    final active = c['is_active'] != false;
-                                    final lastRaw = c['lastEntry']?.toString() ?? '';
-                                    final lastStr = lastRaw.isNotEmpty
-                                        ? AppUtils.formatDate(DateTime.tryParse(lastRaw)?.toLocal())
-                                        : '—';
-                                    return DataRow(
-                                      cells: [
-                                        DataCell(
-                                          Row(
-                                            children: [
-                                              CircleAvatar(
-                                                radius: 14,
-                                                backgroundColor: const Color(0xFF2563EB),
-                                                child: Text(
-                                                  (c['name']?.toString() ?? 'C').substring(0, 1).toUpperCase(),
-                                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Text(c['name']?.toString() ?? 'CRO', style: const TextStyle(fontWeight: FontWeight.w600)),
-                                            ],
-                                          ),
-                                        ),
-                                        DataCell(
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: (active ? AppColors.accent : AppColors.danger).withValues(alpha: 0.14),
-                                              borderRadius: BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              active ? 'ACTIVE' : 'DISABLED',
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: active ? AppColors.accent : AppColors.danger,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        DataCell(Text('${c['totalEntries'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                                        DataCell(Text(AppUtils.formatCurrency(c['totalDonations'] ?? 0))),
-                                        DataCell(Text(lastStr)),
-                                      ],
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       ),
                     ],
+
+                    if (mappedPlaces.isNotEmpty || purposes.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      LayoutBuilder(
+                        builder: (context, chartConstraints) {
+                          final bool isWide = chartConstraints.maxWidth > 800;
+                          final placeCard = Container(
+                            decoration: _warmCardDecoration(context, radius: 22),
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Guests by Place',
+                                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 16, color: _charcoalText(context)),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Hover slices or tap pills to filter & inspect',
+                                            style: TextStyle(fontSize: 11.5, color: _mutedText(context)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _softTileBg(context),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${places.length} Places',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _charcoalText(context)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 245,
+                                  child: GuestsByPurposeInsightDonut(
+                                    purposes: mappedPlaces,
+                                    reloadTrigger: _reloadSeq,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                          final purposeCard = Container(
+                            decoration: _warmCardDecoration(context, radius: 22),
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Guests by Purpose',
+                                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 16, color: _charcoalText(context)),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Hover slices or tap pills to filter & inspect',
+                                            style: TextStyle(fontSize: 11.5, color: _mutedText(context)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _softTileBg(context),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${purposes.length} Types',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _charcoalText(context)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 245,
+                                  child: GuestsByPurposeInsightDonut(
+                                    purposes: purposes,
+                                    reloadTrigger: _reloadSeq,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (isWide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: placeCard),
+                                const SizedBox(width: 16),
+                                Expanded(child: purposeCard),
+                              ],
+                            );
+                          }
+                          return Column(
+                            children: [
+                              placeCard,
+                              const SizedBox(height: 16),
+                              purposeCard,
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+
+                    const SizedBox(height: 20),
+                    Container(
+                      decoration: _warmCardDecoration(context, radius: 22),
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Event Attendance Analytics',
+                                      style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 17, color: _charcoalText(context)),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Total Events: ${filteredEvents.length}  •  Total Event Attendees: $totalEventMembers',
+                                      style: TextStyle(color: _mutedText(context), fontSize: 13, fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                                ElevatedButton.icon(
+                                  onPressed: () => setState(() => _isEventFiltersExpanded = !_isEventFiltersExpanded),
+                                  icon: const Icon(Icons.tune_rounded, size: 18),
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text('Filter', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                                      if (_eventDateFilter != 'all') ...[
+                                        const SizedBox(width: 7),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.accent,
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: const Text(
+                                            '1',
+                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        _isEventFiltersExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                      ),
+                                    ],
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _isEventFiltersExpanded
+                                        ? (isDark ? AppColors.accent : AppColors.primary)
+                                        : (isDark ? AppColors.darkSoftTile : AppColors.softTile),
+                                    foregroundColor: _isEventFiltersExpanded
+                                        ? Colors.white
+                                        : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: !_isEventFiltersExpanded
+                                ? const SizedBox.shrink()
+                                : Padding(
+                                    padding: const EdgeInsets.only(top: 14),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      decoration: BoxDecoration(
+                                        color: Theme.of(context).colorScheme.surface,
+                                        border: Border.all(color: _borderCol(context)),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: DropdownButtonHideUnderline(
+                                        child: DropdownButton<String>(
+                                          value: _eventDateFilter,
+                                          dropdownColor: Theme.of(context).colorScheme.surface,
+                                          style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 13, fontWeight: FontWeight.w500),
+                                          items: const [
+                                            DropdownMenuItem(value: 'all', child: Text('All Time')),
+                                            DropdownMenuItem(value: 'today', child: Text('Today')),
+                                            DropdownMenuItem(value: 'yesterday', child: Text('Yesterday')),
+                                            DropdownMenuItem(value: 'month', child: Text('This Month')),
+                                            DropdownMenuItem(value: 'custom', child: Text('Custom Range')),
+                                          ],
+                                          onChanged: (val) {
+                                            if (val != null) {
+                                              setState(() => _eventDateFilter = val);
+                                              if (val == 'custom') _selectEventCustomDateRange();
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (eventsGraphData.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(vertical: 32),
+                              alignment: Alignment.center,
+                              child: const Column(
+                                children: [
+                                  Icon(Icons.bar_chart_outlined, size: 38, color: AppColors.textSecondary),
+                                  SizedBox(height: 8),
+                                  Text(
+                                    'No event attendance records for this selection.',
+                                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            LayoutBuilder(
+                              builder: (context, evConstraints) {
+                                final isEvMobile = evConstraints.maxWidth < 600;
+                                final displayData = isEvMobile
+                                    ? eventsGraphData.take(4).toList()
+                                    : eventsGraphData.take(6).toList();
+                                return SizedBox(
+                                  height: 250,
+                                  child: EventAttendanceFunnelChart(
+                                    stages: displayData,
+                                    reloadTrigger: _reloadSeq,
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 20),
+                    Container(
+                      decoration: _warmCardDecoration(context, radius: 22),
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      isSuperAdmin
+                                          ? 'Customer Relation Officers Performance'
+                                          : 'Your Performance Dashboard',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 16,
+                                        color: _charcoalText(context),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isSuperAdmin
+                                          ? 'CRO guest entries, donations & officer metrics'
+                                          : 'Your recorded guests, donations & personal activity',
+                                      style: TextStyle(fontSize: 12, color: _mutedText(context)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isSuperAdmin && widget.onOpenCroReports != null)
+                                TextButton.icon(
+                                  onPressed: widget.onOpenCroReports,
+                                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                                  label: const Text('CRO Reports'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          if (scopedPerf.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 18),
+                              child: Center(
+                                child: Text(
+                                  isSuperAdmin
+                                      ? 'No Customer Relation Officer accounts created yet. Create one in Users → Create CRO ID.'
+                                      : 'No activity recorded yet.',
+                                  style: TextStyle(color: _mutedText(context), fontSize: 13),
+                                ),
+                              ),
+                            )
+                          else ...[
+                            LayoutBuilder(
+                              builder: (context, perfConstraints) {
+                                final isWide = perfConstraints.maxWidth > 800;
+                                final perfLabel = isSuperAdmin ? 'CRO' : (profile?.name ?? 'Your Stats');
+                                final guestsWheel = AdminEmotionWheelCard(
+                                  title: 'Guests Handled – $perfLabel',
+                                  data: scopedPerf,
+                                  isDonation: false,
+                                  accentColor: const Color(0xFF2563EB),
+                                  reloadTrigger: _reloadSeq,
+                                );
+                                final donationsWheel = AdminEmotionWheelCard(
+                                  title: 'Donations Collected – $perfLabel',
+                                  data: scopedPerf,
+                                  isDonation: true,
+                                  accentColor: AppColors.accent,
+                                  reloadTrigger: _reloadSeq,
+                                );
+                                if (isWide) {
+                                  return Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(child: guestsWheel),
+                                      const SizedBox(width: 16),
+                                      Expanded(child: donationsWheel),
+                                    ],
+                                  );
+                                }
+                                return Column(
+                                  children: [
+                                    guestsWheel,
+                                    const SizedBox(height: 16),
+                                    donationsWheel,
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: DataTable(
+                                headingRowColor: WidgetStateProperty.all(_softTileBg(context)),
+                                columns: const [
+                                  DataColumn(label: Text('CRO Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Guests', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Donations', style: TextStyle(fontWeight: FontWeight.bold))),
+                                  DataColumn(label: Text('Last Entry', style: TextStyle(fontWeight: FontWeight.bold))),
+                                ],
+                                rows: scopedPerf.map((c) {
+                                  final active = c['is_active'] != false;
+                                  final lastRaw = c['lastEntry']?.toString() ?? '';
+                                  final lastStr = lastRaw.isNotEmpty
+                                      ? AppUtils.formatDate(DateTime.tryParse(lastRaw)?.toLocal())
+                                      : '—';
+                                  return DataRow(
+                                    cells: [
+                                      DataCell(
+                                        Row(
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 14,
+                                              backgroundColor: const Color(0xFF2563EB),
+                                              child: Text(
+                                                (c['name']?.toString() ?? 'C').substring(0, 1).toUpperCase(),
+                                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(c['name']?.toString() ?? 'CRO', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                          ],
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: (active ? AppColors.accent : AppColors.danger).withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            active ? 'ACTIVE' : 'DISABLED',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: active ? AppColors.accent : AppColors.danger,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(Text('${c['totalEntries'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                                      DataCell(Text(AppUtils.formatCurrency(c['totalDonations'] ?? 0))),
+                                      DataCell(Text(lastStr)),
+                                    ],
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
 
                     const SizedBox(height: 20),
                     // Top Places + Today's CRO Guests
@@ -740,39 +1304,6 @@ class _CroDashboardViewState extends State<CroDashboardView> {
                                 );
                               },
                             ),
-                          if (places.isNotEmpty) ...[
-                            const SizedBox(height: 18),
-                            Text(
-                              'Top CRO Guest Places',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                                color: _charcoalText(context),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: places.map((p) {
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: _softTileBg(context),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    '${p['place']} (${p['count']})',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: _charcoalText(context),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
                         ],
                       ),
                     ),
