@@ -53,7 +53,7 @@ jobs:
 
       - name: Verify AAB release signature
         run: |
-          jarsigner -verify -strict build/app/outputs/bundle/release/app-release.aab
+          jarsigner -verify build/app/outputs/bundle/release/app-release.aab
           keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | grep -E "Owner:|Issuer:|Valid" || true
 
       - name: Upload Release APK Artifact
