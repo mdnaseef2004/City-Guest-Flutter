@@ -133,6 +133,29 @@ class GuestProvider extends ChangeNotifier {
     fetchGuests(isSuperAdmin);
   }
 
+  void applyPresetFilter(
+    bool isSuperAdmin, {
+    String? startDate,
+    String? endDate,
+    String? donationFilter,
+  }) {
+    _searchQuery = '';
+    _selectedPlace = null;
+    _selectedDistrict = null;
+    _selectedState = null;
+    _selectedCountry = null;
+    _selectedPurpose = null;
+    _selectedOccupation = null;
+    _selectedHandledBy = [];
+    _selectedCreatedBy = [];
+    _selectedDonationFilter = donationFilter;
+    _selectedDonationTo = null;
+    _startDate = startDate;
+    _endDate = endDate;
+    _currentPage = 1;
+    fetchGuests(isSuperAdmin);
+  }
+
   void clearFilters(bool isSuperAdmin) {
     _searchQuery = '';
     _selectedPlace = null;

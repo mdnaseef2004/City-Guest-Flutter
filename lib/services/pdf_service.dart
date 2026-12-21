@@ -10,6 +10,7 @@ import '../config/constants.dart';
 import '../core/utils.dart';
 import '../models/event_model.dart';
 import '../models/guest_visit.dart';
+import '../models/profile.dart';
 import '../services/notification_service.dart';
 import '../utils/file_saver_helper.dart';
 
@@ -492,9 +493,15 @@ class PdfService {
                     ? DateFormat('dd/MM/yyyy').format(DateTime.parse(lastRaw).toLocal())
                     : 'N/A';
 
+                final String rawName = r['name']?.toString() ?? 'User';
+                final String? rRole = r['role']?.toString();
+                final String displayName = (rRole != null && rRole.isNotEmpty)
+                    ? '$rawName ($rRole)'
+                    : rawName;
+
                 return [
                   '$idx',
-                  r['name'] ?? 'User',
+                  cleanPdfText(displayName),
                   '${r['totalEntries']} guests',
                   formatPdfCurrency(don),
                   lastStr,
@@ -1660,16 +1667,22 @@ class PdfService {
     return pdf.save();
   }
 
-  // Generate Outreach Department Executive Summary PDF Report
+  // Generate Outreach Department Executive Summary PDF Report (includes Super Admin, Sub Admin, & CRO)
   static Future<Uint8List> generateOutreachDepartmentPdf({
     required String filterLabel,
     required List<GuestVisit> guests,
     required List<EventModel> events,
     required List<String> selectedAdminNames,
+    List<Profile> allUsers = const [],
   }) async {
     final pdf = pw.Document();
     final primaryColor = PdfColor.fromInt(0xFF0D5C3A);
     final logoImage = await _getLogoImage();
+
+    final Map<String, Profile> userById = {for (final u in allUsers) u.id: u};
+    final Map<String, Profile> userByNameLower = {
+      for (final u in allUsers) u.name.trim().toLowerCase(): u,
+    };
 
     // 1. Overall Summaries
     final totalGuests = guests.length;
@@ -1688,14 +1701,34 @@ class PdfService {
     final totalEvents = events.length;
     final totalAttendees = events.fold(0, (sum, e) => sum + e.membersCount);
 
-    // 2. Group Guests by Handled By Admin
+    // 2. Group Guests by Admin (matching handledBy or creator profile including CROs)
     final Map<String, List<GuestVisit>> guestsByAdmin = {};
     for (final g in guests) {
-      final admin = (g.handledBy != null && g.handledBy!.trim().isNotEmpty) ? g.handledBy!.trim() : 'Unassigned';
-      if (selectedAdminNames.isNotEmpty && !selectedAdminNames.contains(admin) && admin != 'Unassigned') {
+      final creator = userById[g.createdBy];
+      String admin = (g.handledBy != null && g.handledBy!.trim().isNotEmpty)
+          ? g.handledBy!.trim()
+          : (creator?.name ?? g.createdByName ?? 'Unassigned');
+
+      if (creator != null && creator.isCro && (g.handledBy == null || g.handledBy!.trim().isEmpty)) {
+        admin = creator.name;
+      }
+
+      if (selectedAdminNames.isNotEmpty &&
+          !selectedAdminNames.contains(admin) &&
+          !(creator != null && selectedAdminNames.contains(creator.name)) &&
+          admin != 'Unassigned') {
         continue;
       }
       guestsByAdmin.putIfAbsent(admin, () => []).add(g);
+    }
+
+    for (final name in selectedAdminNames) {
+      guestsByAdmin.putIfAbsent(name, () => []);
+    }
+    if (selectedAdminNames.isEmpty) {
+      for (final u in allUsers.where((u) => u.isCro)) {
+        guestsByAdmin.putIfAbsent(u.name, () => []);
+      }
     }
 
     pdf.addPage(
@@ -1851,13 +1884,15 @@ class PdfService {
                 ),
                 ...guestsByAdmin.entries.map((entry) {
                   final adminName = entry.key;
+                  final profileMatch = userByNameLower[adminName.trim().toLowerCase()];
+                  final roleSuffix = profileMatch != null ? ' (${profileMatch.shortRoleLabel})' : '';
                   final adminGuestsList = entry.value;
                   final count = adminGuestsList.length;
                   final donationsSum = adminGuestsList.fold(0.0, (s, g) => s + g.donationAmount);
 
                   return pw.TableRow(
                     children: [
-                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(cleanPdfText(adminName), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(cleanPdfText('$adminName$roleSuffix'), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
                       pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(NumberFormat('#,##,###').format(count), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
                       pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Rs. ${NumberFormat('#,##,###').format(donationsSum)}', style: const pw.TextStyle(fontSize: 9))),
                     ],
@@ -1915,6 +1950,218 @@ class PdfService {
           );
 
           return content;
+        },
+      ),
+    );
+
+    return pdf.save();
+  }
+
+  // Generate Customer Relation Officer (CRO) Performance & Guest Records PDF
+  static Future<Uint8List> generateCroReportPdf({
+    required String filterLabel,
+    required List<GuestVisit> guests,
+    required List<Profile> croUsers,
+    required List<String> selectedCroNames,
+  }) async {
+    final pdf = pw.Document();
+    final primaryColor = PdfColor.fromInt(0xFF1D4ED8);
+    final logoImage = await _getLogoImage();
+
+    final Map<String, Profile> croById = {for (final u in croUsers) u.id: u};
+    final totalGuests = guests.length;
+    final totalDonations = guests.fold(0.0, (sum, g) => sum + g.donationAmount);
+
+    final Map<String, List<GuestVisit>> guestsByCro = {};
+    final List<String> targetNames = selectedCroNames.isNotEmpty
+        ? selectedCroNames
+        : croUsers.map((u) => u.name).toList();
+    for (final name in targetNames) {
+      guestsByCro.putIfAbsent(name, () => []);
+    }
+    for (final g in guests) {
+      final creator = croById[g.createdBy];
+      final croName = (creator != null)
+          ? creator.name
+          : ((g.handledBy != null && g.handledBy!.trim().isNotEmpty)
+              ? g.handledBy!.trim()
+              : (g.createdByName ?? 'CRO'));
+      guestsByCro.putIfAbsent(croName, () => []).add(g);
+    }
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(28),
+        header: (pw.Context context) {
+          return pw.Column(
+            children: [
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      if (logoImage != null)
+                        pw.Image(logoImage, height: 40)
+                      else
+                        pw.Text(
+                          'MARKAZ KNOWLEDGE CITY',
+                          style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                        ),
+                      pw.SizedBox(height: 4),
+                      pw.Text(
+                        'CUSTOMER RELATION OFFICER (CRO) REPORT',
+                        style: pw.TextStyle(fontSize: 13.5, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                      ),
+                      pw.Text(
+                        'Filter: $filterLabel',
+                        style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: PdfColors.grey800),
+                      ),
+                    ],
+                  ),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('Date: ${DateFormat("dd MMM yyyy").format(DateTime.now())}', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                      pw.Text('Selected CROs: ${selectedCroNames.isEmpty ? "All (${croUsers.length})" : selectedCroNames.join(", ")}', style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                    ],
+                  ),
+                ],
+              ),
+              pw.SizedBox(height: 8),
+              pw.Divider(color: primaryColor, thickness: 1.6),
+              pw.SizedBox(height: 10),
+            ],
+          );
+        },
+        footer: (pw.Context context) {
+          return pw.Container(
+            alignment: pw.Alignment.centerRight,
+            margin: const pw.EdgeInsets.only(top: 8),
+            child: pw.Text(
+              'Page ${context.pageNumber} of ${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
+            ),
+          );
+        },
+        build: (pw.Context context) {
+          return [
+            pw.Container(
+              padding: const pw.EdgeInsets.all(8),
+              decoration: pw.BoxDecoration(
+                color: PdfColor.fromInt(0xFFEFF6FF),
+                border: pw.Border.all(color: primaryColor, width: 1),
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+                children: [
+                  pw.Column(
+                    children: [
+                      pw.Text('Total CRO Guests', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      pw.SizedBox(height: 2),
+                      pw.Text(NumberFormat('#,##,###').format(totalGuests), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+                    ],
+                  ),
+                  pw.Container(height: 22, width: 1, color: PdfColors.grey300),
+                  pw.Column(
+                    children: [
+                      pw.Text('Total CRO Donations', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      pw.SizedBox(height: 2),
+                      pw.Text('Rs. ${NumberFormat('#,##,###').format(totalDonations)}', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+                    ],
+                  ),
+                  pw.Container(height: 22, width: 1, color: PdfColors.grey300),
+                  pw.Column(
+                    children: [
+                      pw.Text('CRO Officers', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      pw.SizedBox(height: 2),
+                      pw.Text('${guestsByCro.length}', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            pw.SizedBox(height: 14),
+            pw.Text('1. CRO ADMIN SUMMARY', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+            pw.SizedBox(height: 6),
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+              columnWidths: const {
+                0: pw.FlexColumnWidth(3),
+                1: pw.FlexColumnWidth(2),
+                2: pw.FlexColumnWidth(2),
+              },
+              children: [
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                  children: [
+                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('CRO Admin Name', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Guests Handled', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: primaryColor))),
+                    pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Total Donations', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: primaryColor))),
+                  ],
+                ),
+                ...guestsByCro.entries.map((entry) {
+                  final sumDon = entry.value.fold(0.0, (s, g) => s + g.donationAmount);
+                  return pw.TableRow(
+                    children: [
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(cleanPdfText(entry.key), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('${entry.value.length}', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Rs. ${NumberFormat('#,##,###').format(sumDon)}', style: const pw.TextStyle(fontSize: 9))),
+                    ],
+                  );
+                }),
+              ],
+            ),
+            pw.SizedBox(height: 16),
+            pw.Text('2. CRO ADMIN GUEST RECORDS (${guests.length})', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+            pw.SizedBox(height: 6),
+            if (guests.isEmpty)
+              pw.Text('No CRO guest records found for the selected filter.', style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700))
+            else
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                columnWidths: const {
+                  0: pw.FlexColumnWidth(2.2),
+                  1: pw.FlexColumnWidth(1.5),
+                  2: pw.FlexColumnWidth(1.8),
+                  3: pw.FlexColumnWidth(1.3),
+                  4: pw.FlexColumnWidth(1.5),
+                  5: pw.FlexColumnWidth(1.8),
+                  6: pw.FlexColumnWidth(1.3),
+                },
+                children: [
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                    children: [
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Guest Name', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Phone', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Address / Place', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Donation', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Destination', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('CRO / Handled By', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('Date', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold))),
+                    ],
+                  ),
+                  ...guests.map((g) {
+                    final creator = croById[g.createdBy];
+                    final croLabel = (creator != null) ? creator.name : (g.handledBy ?? '-');
+                    return pw.TableRow(
+                      children: [
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(cleanPdfText(g.guestName), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(cleanPdfText(g.phoneNumber), style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(cleanPdfText(g.place), style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(g.donationAmount > 0 ? 'Rs. ${NumberFormat('#,##,###').format(g.donationAmount)}' : '-', style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(cleanPdfText(g.donationTo ?? '-'), style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(cleanPdfText(croLabel), style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(DateFormat('dd MMM yyyy').format(g.createdAt.toLocal()), style: const pw.TextStyle(fontSize: 8))),
+                      ],
+                    );
+                  }),
+                ],
+              ),
+          ];
         },
       ),
     );

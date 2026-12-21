@@ -2,7 +2,7 @@ class Profile {
   final String id;
   final String name;
   final String email;
-  final String role; // 'super_admin' | 'sub_admin'
+  final String role; // 'super_admin' | 'sub_admin' | 'cro'
   final bool isActive;
   final String? profilePicture;
   final String? dateOfBirth;
@@ -33,6 +33,17 @@ class Profile {
 
     return role == 'super_admin' || superAdminEmails.contains(cleanEmail);
   }
+
+  bool get isCro => !isSuperAdmin && role == 'cro';
+
+  bool get isSubAdmin => !isSuperAdmin && !isCro;
+
+  String get roleDisplayName => isSuperAdmin
+      ? 'Super Admin'
+      : (isCro ? 'Customer Relation Officer' : 'Sub Admin');
+
+  String get shortRoleLabel =>
+      isSuperAdmin ? 'Super Admin' : (isCro ? 'CRO' : 'Sub Admin');
 
   factory Profile.fromJson(Map<String, dynamic> json) {
     return Profile(

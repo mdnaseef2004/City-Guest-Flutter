@@ -16,7 +16,10 @@ import '../../services/supabase_service.dart';
 import '../../services/thank_you_message_service.dart';
 
 class AddGuestView extends StatefulWidget {
-  const AddGuestView({super.key});
+  final bool isCroMode;
+  final VoidCallback? onGuestSaved;
+
+  const AddGuestView({super.key, this.isCroMode = false, this.onGuestSaved});
 
   @override
   State<AddGuestView> createState() => _AddGuestViewState();
@@ -61,8 +64,21 @@ class _AddGuestViewState extends State<AddGuestView> {
     if (authProvider.isSuperAdmin) {
       SupabaseService.getUsers().then((users) {
         if (mounted) {
+          final sorted = List<Profile>.from(users);
+          if (widget.isCroMode) {
+            sorted.sort((a, b) {
+              if (a.isCro != b.isCro) return a.isCro ? -1 : 1;
+              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            });
+          }
           setState(() {
-            _allAdminUsers = users;
+            _allAdminUsers = sorted;
+            if (widget.isCroMode) {
+              final firstCro = sorted.where((u) => u.isCro).toList();
+              if (firstCro.isNotEmpty) {
+                _handledByController.text = firstCro.first.name;
+              }
+            }
           });
         }
       });
@@ -187,6 +203,9 @@ class _AddGuestViewState extends State<AddGuestView> {
           ? (_customOccupationController.text.trim().isNotEmpty ? _customOccupationController.text.trim() : 'Others')
           : (_selectedOccupation ?? _occupationController.text.trim());
 
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final effectiveCroMode = widget.isCroMode || authProvider.isCro;
+
       await GuestService.addGuest(
         guestName: savedName,
         phoneNumber: savedPhone,
@@ -197,7 +216,7 @@ class _AddGuestViewState extends State<AddGuestView> {
         state: _selectedState,
         country: _selectedCountry,
         isInternational: _isInternational,
-        purpose: _purposeController.text.trim(),
+        purpose: effectiveCroMode ? '' : _purposeController.text.trim(),
         donationAmount: donation,
         receiptNo: finalReceiptNo,
         donationTo: finalDonationTo,
@@ -228,6 +247,7 @@ class _AddGuestViewState extends State<AddGuestView> {
         );
 
         _resetForm();
+        widget.onGuestSaved?.call();
         ThankYouMessageService.showThankYouDialog(
           context,
           guestName: savedName,
@@ -269,7 +289,10 @@ class _AddGuestViewState extends State<AddGuestView> {
 
   @override
   Widget build(BuildContext context) {
-    final isSuperAdmin = Provider.of<AuthProvider>(context).isSuperAdmin;
+    final authProvider = Provider.of<AuthProvider>(context);
+    final isSuperAdmin = authProvider.isSuperAdmin;
+    final effectiveCroMode = widget.isCroMode || authProvider.isCro;
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
     final districts = _selectedState != null
         ? AppConstants.districtsByState[_selectedState] ?? []
         : <String>[];
@@ -277,8 +300,8 @@ class _AddGuestViewState extends State<AddGuestView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
-        leading: buildQuickActionLeading(context),
-        title: const Text('Add New Guest Visit'),
+        leading: canPop ? null : buildQuickActionLeading(context),
+        title: Text(effectiveCroMode ? 'Add CRO Guest' : 'Add New Guest Visit'),
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
@@ -519,15 +542,17 @@ class _AddGuestViewState extends State<AddGuestView> {
               ),
               const SizedBox(height: 16),
 
-              TextFormField(
-                controller: _purposeController,
-                decoration: const InputDecoration(
-                  labelText: 'Purpose of Visit *',
-                  prefixIcon: Icon(Icons.flag_outlined),
+              if (!effectiveCroMode) ...[
+                TextFormField(
+                  controller: _purposeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Purpose of Visit *',
+                    prefixIcon: Icon(Icons.flag_outlined),
+                  ),
+                  validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                 ),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
 
               TextFormField(
                 controller: _donationController,
@@ -611,7 +636,7 @@ class _AddGuestViewState extends State<AddGuestView> {
                   items: _allAdminUsers.map((u) {
                     return DropdownMenuItem<String>(
                       value: u.name,
-                      child: Text('${u.name} (${u.role == "super_admin" ? "Super Admin" : "Sub Admin"})', overflow: TextOverflow.ellipsis),
+                      child: Text('${u.name} (${u.shortRoleLabel})', overflow: TextOverflow.ellipsis),
                     );
                   }).toList(),
                   onChanged: (val) {

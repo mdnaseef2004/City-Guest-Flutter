@@ -26,12 +26,14 @@ class DashboardView extends StatefulWidget {
   final VoidCallback? onOpenDrawer;
   final VoidCallback? onOpenNotifications;
   final void Function(Map<String, dynamic> guest)? onOpenGuestRecord;
+  final void Function({String? startDate, String? endDate, String? donationFilter})? onOpenFilteredRecords;
 
   const DashboardView({
     super.key,
     this.onOpenDrawer,
     this.onOpenNotifications,
     this.onOpenGuestRecord,
+    this.onOpenFilteredRecords,
   });
 
   @override
@@ -39,7 +41,12 @@ class DashboardView extends StatefulWidget {
 }
 
 class _DashboardViewState extends State<DashboardView> {
+  static String? _sessionCacheUserId;
+  static Map<String, dynamic>? _sessionStatsCache;
+  static List<GuestVisit>? _sessionTodayCache;
+
   bool _isLoading = true;
+  int _liquidReloadSeq = 0;
   Map<String, dynamic> _stats = {};
   List<GuestVisit> _todayGuestsList = [];
   RealtimeChannel? _subscription;
@@ -65,9 +72,18 @@ class _DashboardViewState extends State<DashboardView> {
   @override
   void initState() {
     super.initState();
-    _loadStats();
+    final uid = SupabaseService.currentUser?.id;
+    if (uid != null && _sessionCacheUserId == uid && _sessionStatsCache != null) {
+      _stats = _sessionStatsCache!;
+      _todayGuestsList = _sessionTodayCache ?? [];
+      _isLoading = false;
+      _updateCachedCalculations();
+      _loadStatsSilent();
+    } else {
+      _loadStats();
+    }
     _subscribeRealtime();
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadStatsSilent());
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 45), (_) => _loadStatsSilent());
   }
 
   @override
@@ -101,11 +117,16 @@ class _DashboardViewState extends State<DashboardView> {
     
     if (mounted) {
       final stats = results[0] as Map<String, dynamic>;
+      final todayList = results[1] as List<GuestVisit>;
       final recent = List<Map<String, dynamic>>.from(stats['recentPhotos'] ?? []);
+      _sessionCacheUserId = SupabaseService.currentUser?.id;
+      _sessionStatsCache = stats;
+      _sessionTodayCache = todayList;
       setState(() {
         _stats = stats;
-        _todayGuestsList = results[1] as List<GuestVisit>;
+        _todayGuestsList = todayList;
         _isLoading = false;
+        _liquidReloadSeq++;
         _updateCachedCalculations();
       });
       _precacheRecentPhotos(recent);
@@ -134,7 +155,19 @@ class _DashboardViewState extends State<DashboardView> {
     if (mounted) {
       final stats = results[0] as Map<String, dynamic>;
       final todayList = results[1] as List<GuestVisit>;
-      if (stats.toString() != _stats.toString() || todayList.length != _todayGuestsList.length) {
+      _sessionCacheUserId = SupabaseService.currentUser?.id;
+      _sessionStatsCache = stats;
+      _sessionTodayCache = todayList;
+      final bool hasChanges = _stats.isEmpty ||
+          stats['totalGuests'] != _stats['totalGuests'] ||
+          stats['todayGuests'] != _stats['todayGuests'] ||
+          stats['totalDonations'] != _stats['totalDonations'] ||
+          stats['monthlyDonations'] != _stats['monthlyDonations'] ||
+          stats['monthlyGuestsCount'] != _stats['monthlyGuestsCount'] ||
+          todayList.length != _todayGuestsList.length ||
+          (stats['rawGuests'] as List?)?.length != (_stats['rawGuests'] as List?)?.length ||
+          (stats['recentPhotos'] as List?)?.length != (_stats['recentPhotos'] as List?)?.length;
+      if (hasChanges) {
         setState(() {
           _stats = stats;
           _todayGuestsList = todayList;
@@ -245,8 +278,10 @@ class _DashboardViewState extends State<DashboardView> {
       roleUsers = allUsers.where((u) => u['role'] == 'sub_admin').toList();
     } else if (_selectedPerfTab == 1) {
       roleUsers = allUsers.where((u) => u['role'] == 'super_admin').toList();
+    } else if (_selectedPerfTab == 3) {
+      roleUsers = allUsers.where((u) => u['role'] == 'cro').toList();
     } else {
-      roleUsers = allUsers; // All Admins
+      roleUsers = allUsers; // All Admins (Super Admin, CRO, Sub Admin)
     }
 
     List<Map<String, dynamic>> perfList = [];
@@ -265,7 +300,7 @@ class _DashboardViewState extends State<DashboardView> {
 
       perfList.add({
         'name': name,
-        'role': role == 'super_admin' ? 'Super Admin' : 'Sub Admin',
+        'role': role == 'super_admin' ? 'Super Admin' : (role == 'cro' ? 'CRO' : 'Sub Admin'),
         'profile_picture': profilePic,
         'totalEntries': userVisits.length,
         'totalDonations': userDonations,
@@ -755,16 +790,52 @@ class _DashboardViewState extends State<DashboardView> {
                                   },
                                 ),
                                 const SizedBox(width: 8),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: _loadStats,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: _softTileBg(context),
-                                      borderRadius: BorderRadius.circular(10),
+                                Tooltip(
+                                  message: 'Notifications',
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: widget.onOpenNotifications,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: _softTileBg(context),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Icon(Icons.notifications_outlined, size: 18, color: _charcoalText(context)),
+                                          Positioned(
+                                            top: -2,
+                                            right: -2,
+                                            child: Container(
+                                              width: 7,
+                                              height: 7,
+                                              decoration: const BoxDecoration(
+                                                color: AppColors.accent,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    child: Icon(Icons.refresh_rounded, size: 18, color: _charcoalText(context)),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Tooltip(
+                                  message: 'Refresh',
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: _loadStats,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: _softTileBg(context),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(Icons.refresh_rounded, size: 18, color: _charcoalText(context)),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -775,6 +846,9 @@ class _DashboardViewState extends State<DashboardView> {
                           // Grid Stats Cards (Black & White Editorial Cards: 2x2 on mobile/tablet, 4-up on desktop)
                           LayoutBuilder(
                             builder: (context, gridConstraints) {
+                              final nowDate = DateTime.now();
+                              final todayStr = DateFormat('yyyy-MM-dd').format(nowDate);
+                              final monthStartStr = DateFormat('yyyy-MM-dd').format(DateTime(nowDate.year, nowDate.month, 1));
                               final cards = [
                                 _buildStatCard(
                                   tag: '01 / GUESTS',
@@ -782,6 +856,7 @@ class _DashboardViewState extends State<DashboardView> {
                                   value: '${_stats['totalGuests'] ?? 0}',
                                   subtitle: isSuperAdmin ? 'All time records' : 'Your total guests recorded',
                                   artType: 0,
+                                  onTap: () => widget.onOpenFilteredRecords?.call(),
                                 ),
                                 _buildStatCard(
                                   tag: '02 / TODAY',
@@ -789,6 +864,10 @@ class _DashboardViewState extends State<DashboardView> {
                                   value: '${_stats['todayGuests'] ?? _todayGuestsList.length}',
                                   subtitle: isSuperAdmin ? 'Today ($todayFormatted)' : 'Recorded today',
                                   artType: 1,
+                                  onTap: () => widget.onOpenFilteredRecords?.call(
+                                    startDate: todayStr,
+                                    endDate: todayStr,
+                                  ),
                                 ),
                                 _buildStatCard(
                                   tag: '03 / DONATIONS',
@@ -796,6 +875,9 @@ class _DashboardViewState extends State<DashboardView> {
                                   value: AppUtils.formatCurrency(_stats['totalDonations'] ?? 0),
                                   subtitle: isSuperAdmin ? 'All guests donation sum' : 'Your total donations',
                                   artType: 2,
+                                  onTap: () => widget.onOpenFilteredRecords?.call(
+                                    donationFilter: 'donations_only',
+                                  ),
                                 ),
                                 _buildStatCard(
                                   tag: '04 / MONTHLY',
@@ -803,6 +885,11 @@ class _DashboardViewState extends State<DashboardView> {
                                   value: AppUtils.formatCurrency(_stats['monthlyDonations'] ?? 0),
                                   subtitle: isSuperAdmin ? '$currentMonthName ($monthlyGuestsCount guests)' : 'Collected this month',
                                   artType: 3,
+                                  onTap: () => widget.onOpenFilteredRecords?.call(
+                                    startDate: monthStartStr,
+                                    endDate: todayStr,
+                                    donationFilter: 'donations_only',
+                                  ),
                                 ),
                               ];
 
@@ -1064,7 +1151,7 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
-  // Profile Settings Modal Dialog with Direct Photo File Picker / Upload (Vibrant Colorful Design)
+  // Profile Settings Modal Dialog (Premium Monochrome Black & White Design)
   void _showProfileSettingsModal(BuildContext context, AuthProvider authProvider) {
     final profile = authProvider.profile;
     final nameController = TextEditingController(text: profile?.name ?? '');
@@ -1081,94 +1168,190 @@ class _DashboardViewState extends State<DashboardView> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             final hasPic = photoUrlController.text.trim().isNotEmpty;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final surfaceBg = isDark ? const Color(0xFF121316) : Colors.white;
+            final headerBg = isDark ? const Color(0xFF1C1D22) : const Color(0xFF09090B);
+            final inkPrimary = isDark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B);
+            final inkMuted = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
+            final fieldFill = isDark ? const Color(0xFF1A1B20) : const Color(0xFFF8F8FA);
+            final fieldBorder = isDark ? const Color(0xFF2D2F36) : const Color(0xFFE4E4E7);
+            final primaryBtnBg = isDark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B);
+            final primaryBtnFg = isDark ? const Color(0xFF09090B) : Colors.white;
+
+            InputDecoration monoInputDecoration({
+              required String label,
+              required IconData icon,
+              Widget? suffixIcon,
+            }) {
+              return InputDecoration(
+                labelText: label,
+                labelStyle: TextStyle(color: inkMuted, fontSize: 13, fontWeight: FontWeight.w600),
+                floatingLabelStyle: TextStyle(color: inkPrimary, fontSize: 13, fontWeight: FontWeight.w700),
+                prefixIcon: Icon(icon, color: inkPrimary, size: 19),
+                suffixIcon: suffixIcon,
+                filled: true,
+                fillColor: fieldFill,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: fieldBorder, width: 1.1),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: inkPrimary, width: 1.6),
+                ),
+              );
+            }
 
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              clipBehavior: Clip.antiAlias,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
               child: Container(
-                width: 480,
-                color: const Color(0xFFF8FAFC),
+                width: 460,
+                decoration: BoxDecoration(
+                  color: surfaceBg,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: fieldBorder, width: 1.1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.18),
+                      blurRadius: 32,
+                      offset: const Offset(0, 14),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Colorful Header Banner
+                    // Monochrome Obsidian Header
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF4F46E5), Color(0xFF059669)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+                      padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
+                      decoration: BoxDecoration(
+                        color: headerBg,
+                        border: Border(bottom: BorderSide(color: fieldBorder.withValues(alpha: 0.35))),
                       ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.manage_accounts, color: Colors.white, size: 24),
-                              SizedBox(width: 10),
-                              Text(
-                                'Admin Profile Settings',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                            ],
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                            ),
+                            child: const Icon(Icons.manage_accounts_rounded, color: Colors.white, size: 20),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: () => Navigator.pop(context),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Admin Profile Settings',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  profile?.email ?? 'Manage your admin details',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.white.withValues(alpha: 0.65),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => Navigator.pop(context),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.10),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                            ),
                           ),
                         ],
                       ),
                     ),
 
                     SingleChildScrollView(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
                       child: Column(
                         children: [
-                          // Colorful Avatar Ring
+                          // Monochrome Precision Avatar Ring
                           Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: [Color(0xFF6366F1), Color(0xFF10B981), Color(0xFFEC4899)],
-                              ),
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                CircleAvatar(
-                                  radius: 46,
-                                  backgroundColor: Colors.white,
-                                  backgroundImage: hasPic
-                                      ? NetworkImage(
-                                          AppUtils.optimizePhotoUrl(
-                                            photoUrlController.text.trim(),
-                                            width: 200,
-                                            quality: 75,
-                                          ),
-                                        )
-                                      : null,
-                                  child: !hasPic
-                                      ? Text(
-                                          nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'A',
-                                          style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold, color: Color(0xFF4F46E5)),
-                                        )
-                                      : null,
+                              border: Border.all(color: inkPrimary, width: 2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.12),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
                                 ),
-                                if (isUploadingPhoto)
-                                  const CircleAvatar(
-                                    radius: 46,
-                                    backgroundColor: Colors.black54,
-                                    child: PacmanLoader.mini(width: 54, height: 22),
-                                  ),
                               ],
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(2.5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: surfaceBg,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 44,
+                                    backgroundColor: fieldFill,
+                                    backgroundImage: hasPic
+                                        ? NetworkImage(
+                                            AppUtils.optimizePhotoUrl(
+                                              photoUrlController.text.trim(),
+                                              width: 200,
+                                              quality: 75,
+                                            ),
+                                          )
+                                        : null,
+                                    child: !hasPic
+                                        ? Text(
+                                            nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'A',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 32,
+                                              fontWeight: FontWeight.w800,
+                                              color: inkPrimary,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  if (isUploadingPhoto)
+                                    const CircleAvatar(
+                                      radius: 44,
+                                      backgroundColor: Colors.black54,
+                                      child: PacmanLoader.mini(width: 54, height: 22),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 14),
 
-                          // Upload Photo Button (Vibrant Emerald)
+                          // Monochrome Upload Photo Pill
                           ElevatedButton.icon(
                             onPressed: isUploadingPhoto
                                 ? null
@@ -1190,59 +1373,45 @@ class _DashboardViewState extends State<DashboardView> {
                                       }
                                     }
                                   },
-                            icon: const Icon(Icons.cloud_upload_rounded, size: 18, color: Colors.white),
-                            label: Text(isUploadingPhoto ? 'Uploading Photo...' : 'Upload Photo', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                            icon: Icon(Icons.photo_camera_outlined, size: 16, color: primaryBtnFg),
+                            label: Text(
+                              isUploadingPhoto ? 'Uploading...' : 'Change Photo',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: primaryBtnFg,
+                              ),
+                            ),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              elevation: 2,
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              backgroundColor: primaryBtnBg,
+                              foregroundColor: primaryBtnFg,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 22),
 
-                          // Colorful Input 1: Admin Name (Indigo Accent)
+                          // Input 1: Admin Name
                           TextField(
                             controller: nameController,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface),
-                            decoration: InputDecoration(
-                              labelText: 'Admin Name',
-                              labelStyle: const TextStyle(color: Color(0xFF4F46E5), fontWeight: FontWeight.w600),
-                              prefixIcon: const Icon(Icons.person, color: Color(0xFF4F46E5)),
-                              filled: true,
-                              fillColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFEEF2FF),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFC7D2FE), width: 1.2),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.8),
-                              ),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
+                            decoration: monoInputDecoration(
+                              label: 'Admin Name',
+                              icon: Icons.person_outline_rounded,
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
 
-                          // Colorful Input 2: Date of Birth / Age (Rose Accent)
+                          // Input 2: Date of Birth
                           TextField(
                             controller: dobController,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface),
-                            decoration: InputDecoration(
-                              labelText: 'Date of Birth / Age (YYYY-MM-DD)',
-                              labelStyle: const TextStyle(color: Color(0xFFDB2777), fontWeight: FontWeight.w600),
-                              prefixIcon: const Icon(Icons.cake_rounded, color: Color(0xFFDB2777)),
-                              filled: true,
-                              fillColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFFCE7F3),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFFBCFE8), width: 1.2),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFFDB2777), width: 1.8),
-                              ),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
+                            decoration: monoInputDecoration(
+                              label: 'Date of Birth (YYYY-MM-DD)',
+                              icon: Icons.cake_outlined,
                               suffixIcon: IconButton(
-                                icon: const Icon(Icons.calendar_month_rounded, color: Color(0xFFDB2777)),
+                                icon: Icon(Icons.calendar_today_rounded, color: inkMuted, size: 18),
                                 onPressed: () async {
                                   final picked = await showDatePicker(
                                     context: context,
@@ -1258,80 +1427,87 @@ class _DashboardViewState extends State<DashboardView> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
 
-                          // Colorful Input 3: Phone Number (Emerald Accent)
+                          // Input 3: Phone Number
                           TextField(
                             controller: phoneController,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface),
-                            decoration: InputDecoration(
-                              labelText: 'Phone Number',
-                              labelStyle: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.w600),
-                              prefixIcon: const Icon(Icons.phone_rounded, color: Color(0xFF059669)),
-                              filled: true,
-                              fillColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFECFDF5),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFA7F3D0), width: 1.2),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: Color(0xFF059669), width: 1.8),
-                              ),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
+                            decoration: monoInputDecoration(
+                              label: 'Phone Number',
+                              icon: Icons.phone_outlined,
                             ),
                             keyboardType: TextInputType.phone,
                           ),
                           const SizedBox(height: 24),
 
-                          // Action Buttons Bar
+                          // Monochrome Action Buttons Bar
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              OutlinedButton(
-                                onPressed: isSaving ? null : () => Navigator.pop(context),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Colors.grey),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: isSaving ? null : () => Navigator.pop(context),
+                                  style: OutlinedButton.styleFrom(
+                                    side: BorderSide(color: fieldBorder, width: 1.2),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    padding: const EdgeInsets.symmetric(vertical: 13),
+                                  ),
+                                  child: Text(
+                                    'Cancel',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: inkMuted,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
                                 ),
-                                child: const Text('Cancel', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
                               ),
                               const SizedBox(width: 12),
-                              ElevatedButton.icon(
-                                onPressed: isSaving
-                                    ? null
-                                    : () async {
-                                        setModalState(() => isSaving = true);
-                                        try {
-                                          await authProvider.updateProfile(
-                                            name: nameController.text,
-                                            profilePicture: photoUrlController.text,
-                                            dateOfBirth: dobController.text,
-                                            phoneNumber: phoneController.text,
-                                          );
-                                          if (mounted) {
-                                            Navigator.pop(context);
-                                            AppUtils.showSnackBar(context, 'Profile settings successfully saved!');
-                                            _loadStats();
+                              Expanded(
+                                flex: 2,
+                                child: ElevatedButton.icon(
+                                  onPressed: isSaving
+                                      ? null
+                                      : () async {
+                                          setModalState(() => isSaving = true);
+                                          try {
+                                            await authProvider.updateProfile(
+                                              name: nameController.text,
+                                              profilePicture: photoUrlController.text,
+                                              dateOfBirth: dobController.text,
+                                              phoneNumber: phoneController.text,
+                                            );
+                                            if (mounted) {
+                                              Navigator.pop(context);
+                                              AppUtils.showSnackBar(context, 'Profile settings successfully saved!');
+                                              _loadStats();
+                                            }
+                                          } catch (e) {
+                                            if (mounted) {
+                                              AppUtils.showSnackBar(context, 'Error updating profile: $e', isError: true);
+                                            }
+                                          } finally {
+                                            if (mounted) setModalState(() => isSaving = false);
                                           }
-                                        } catch (e) {
-                                          if (mounted) {
-                                            AppUtils.showSnackBar(context, 'Error updating profile: $e', isError: true);
-                                          }
-                                        } finally {
-                                          if (mounted) setModalState(() => isSaving = false);
-                                        }
-                                      },
-                                icon: isSaving
-                                    ? const PacmanLoader.mini(width: 40, height: 16)
-                                    : const Icon(Icons.save_rounded, color: Colors.white),
-                                label: Text(isSaving ? 'Saving...' : 'Save Profile', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF4F46E5),
-                                  foregroundColor: Colors.white,
-                                  elevation: 3,
-                                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                        },
+                                  icon: isSaving
+                                      ? const PacmanLoader.mini(width: 40, height: 16)
+                                      : Icon(Icons.check_rounded, color: primaryBtnFg, size: 18),
+                                  label: Text(
+                                    isSaving ? 'Saving...' : 'Save Profile',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                      color: primaryBtnFg,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: primaryBtnBg,
+                                    foregroundColor: primaryBtnFg,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(vertical: 13),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
                                 ),
                               ),
                             ],
@@ -1408,13 +1584,20 @@ class _DashboardViewState extends State<DashboardView> {
             builder: (context, rowConstraints) {
               final bool isDesktopView = ResponsiveLayout.isDesktop(context);
               final bool isTabletView = ResponsiveLayout.isTablet(context);
+              final bool isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
 
               if (isDesktopView || isTabletView) {
-                final int targetCount = isDesktopView ? 10 : 6;
+                // Full desktop (>= 960px photo row width): 10 cards;
+                // Tablet landscape (either no-sidebar tablet in landscape OR compact desktop/tablet landscape with sidebar): 9 cards;
+                // Tablet portrait: 6 cards.
+                final int targetCount = isDesktopView
+                    ? (rowConstraints.maxWidth >= 960 ? 10 : 9)
+                    : (isLandscape ? 9 : 6);
                 final List<Map<String, dynamic>> rowGuests = displayGuests.take(targetCount).toList();
                 const double gap = 10.0;
-                final double cardWidth =
-                    ((rowConstraints.maxWidth - gap * (targetCount - 1)) / targetCount).clamp(76.0, 180.0);
+                final double maxFitWidth =
+                    ((rowConstraints.maxWidth - gap * (targetCount - 1)) / targetCount);
+                final double cardWidth = maxFitWidth.clamp(56.0, 180.0);
                 final double cardHeight = (cardWidth * 1.22).clamp(112.0, 152.0);
 
                 return SizedBox(
@@ -1819,7 +2002,10 @@ class _DashboardViewState extends State<DashboardView> {
 
                 return SizedBox(
                   height: 250,
-                  child: _EventAttendanceFunnelChart(stages: displayData),
+                  child: _EventAttendanceFunnelChart(
+                    stages: displayData,
+                    reloadTrigger: _liquidReloadSeq,
+                  ),
                 );
               },
             ),
@@ -2082,7 +2268,10 @@ class _DashboardViewState extends State<DashboardView> {
           const SizedBox(height: 12),
           SizedBox(
             height: 245,
-            child: _GuestsByPurposeInsightDonut(purposes: items),
+            child: _GuestsByPurposeInsightDonut(
+              purposes: items,
+              reloadTrigger: _liquidReloadSeq,
+            ),
           ),
         ],
       ),
@@ -2107,6 +2296,9 @@ class _DashboardViewState extends State<DashboardView> {
     } else if (_selectedPerfTab == 2) {
       roleLabel = 'Admin';
       barColor = const Color(0xFF65A30D);
+    } else if (_selectedPerfTab == 3) {
+      roleLabel = 'CRO';
+      barColor = const Color(0xFF2563EB);
     }
 
     return Container(
@@ -2289,6 +2481,12 @@ class _DashboardViewState extends State<DashboardView> {
                                     _buildTabButton('📊 All Admins', _selectedPerfTab == 2, () {
                                       setState(() {
                                         _selectedPerfTab = 2;
+                                        _updateCachedCalculations();
+                                      });
+                                    }),
+                                    _buildTabButton('🎧 CRO', _selectedPerfTab == 3, () {
+                                      setState(() {
+                                        _selectedPerfTab = 3;
                                         _updateCachedCalculations();
                                       });
                                     }),
@@ -2570,6 +2768,7 @@ class _DashboardViewState extends State<DashboardView> {
       data: data,
       isDonation: isDonation,
       accentColor: color,
+      reloadTrigger: _liquidReloadSeq,
     );
   }
 
@@ -2579,6 +2778,7 @@ class _DashboardViewState extends State<DashboardView> {
     required String value,
     required String subtitle,
     required int artType,
+    VoidCallback? onTap,
   }) {
     return _LiquidStatCard(
       tag: tag,
@@ -2586,6 +2786,8 @@ class _DashboardViewState extends State<DashboardView> {
       value: value,
       subtitle: subtitle,
       artType: artType,
+      reloadTrigger: _liquidReloadSeq,
+      onTap: onTap,
     );
   }
 }
@@ -2596,6 +2798,8 @@ class _LiquidStatCard extends StatefulWidget {
   final String value;
   final String subtitle;
   final int artType;
+  final int reloadTrigger;
+  final VoidCallback? onTap;
 
   const _LiquidStatCard({
     required this.tag,
@@ -2603,6 +2807,8 @@ class _LiquidStatCard extends StatefulWidget {
     required this.value,
     required this.subtitle,
     required this.artType,
+    this.reloadTrigger = 0,
+    this.onTap,
   });
 
   @override
@@ -2613,6 +2819,7 @@ class _LiquidStatCardState extends State<_LiquidStatCard> with TickerProviderSta
   late final AnimationController _fillController;
   late final AnimationController _waveController;
   Timer? _autoDrainTimer;
+  Timer? _autoPlayDelayTimer;
   bool _isHovered = false;
   bool _isPressed = false;
 
@@ -2635,10 +2842,33 @@ class _LiquidStatCardState extends State<_LiquidStatCard> with TickerProviderSta
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     );
+
+    _scheduleAutoPlayOnce();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiquidStatCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reloadTrigger != widget.reloadTrigger) {
+      _scheduleAutoPlayOnce();
+    }
+  }
+
+  void _scheduleAutoPlayOnce() {
+    _autoPlayDelayTimer?.cancel();
+    _autoPlayDelayTimer = Timer(
+      Duration(milliseconds: 160 + (widget.artType * 120)),
+      () {
+        if (mounted && !_isHovered && !_isPressed) {
+          _startFill(autoDrainAfterTap: true);
+        }
+      },
+    );
   }
 
   @override
   void dispose() {
+    _autoPlayDelayTimer?.cancel();
     _autoDrainTimer?.cancel();
     _fillController.dispose();
     _waveController.dispose();
@@ -2714,6 +2944,7 @@ class _LiquidStatCardState extends State<_LiquidStatCard> with TickerProviderSta
           } else {
             _startFill(autoDrainAfterTap: true);
           }
+          widget.onTap?.call();
         },
         child: AnimatedBuilder(
           animation: Listenable.merge([_fillController, _waveController]),
@@ -4102,8 +4333,12 @@ class _DonutSegmentSpec {
 /// (`https://framer.com/m/InteractiveInsightDonut-1-Q6YAFK.js`).
 class _GuestsByPurposeInsightDonut extends StatefulWidget {
   final List<Map<String, dynamic>> purposes;
+  final int reloadTrigger;
 
-  const _GuestsByPurposeInsightDonut({required this.purposes});
+  const _GuestsByPurposeInsightDonut({
+    required this.purposes,
+    this.reloadTrigger = 0,
+  });
 
   @override
   State<_GuestsByPurposeInsightDonut> createState() => _GuestsByPurposeInsightDonutState();
@@ -4137,7 +4372,7 @@ class _GuestsByPurposeInsightDonutState extends State<_GuestsByPurposeInsightDon
   @override
   void didUpdateWidget(covariant _GuestsByPurposeInsightDonut oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.purposes != widget.purposes) {
+    if (oldWidget.purposes != widget.purposes || oldWidget.reloadTrigger != widget.reloadTrigger) {
       _hiddenIndices.clear();
       _hoveredOriginalIndex = null;
       _introController.forward(from: 0);
@@ -4162,8 +4397,10 @@ class _GuestsByPurposeInsightDonutState extends State<_GuestsByPurposeInsightDon
     final int total = visible.fold<int>(0, (s, e) => s + ((e.value['count'] ?? 0) as num).toInt());
     if (total == 0) return [];
 
-    const double gapRad = 2.6 * math.pi / 180.0;
-    final double totalGap = visible.length > 1 ? gapRad * visible.length : 0.0;
+    final double gapRad = visible.length > 1
+        ? math.min(2.6 * math.pi / 180.0, (2 * math.pi * 0.14) / visible.length)
+        : 0.0;
+    final double totalGap = gapRad * visible.length;
     final double availableSweep = (2 * math.pi) - totalGap;
 
     double current = -math.pi / 2;
@@ -4503,7 +4740,7 @@ class _InsightDonutPainter extends CustomPainter {
     final rect = Rect.fromCircle(center: center, radius: radius);
     for (final s in segments) {
       final sweep = s.sweepAngleRad * reveal;
-      if (sweep <= 0.001) continue;
+      if (sweep <= 0.0001) continue;
 
       final bool isActive = activeOriginalIndex == s.originalIndex;
       final bool isDimmed = activeOriginalIndex != null && !isActive;
@@ -4580,12 +4817,14 @@ class _AdminEmotionWheelCard extends StatefulWidget {
   final List<Map<String, dynamic>> data;
   final bool isDonation;
   final Color accentColor;
+  final int reloadTrigger;
 
   const _AdminEmotionWheelCard({
     required this.title,
     required this.data,
     required this.isDonation,
     required this.accentColor,
+    this.reloadTrigger = 0,
   });
 
   @override
@@ -4617,7 +4856,9 @@ class _AdminEmotionWheelCardState extends State<_AdminEmotionWheelCard>
   @override
   void didUpdateWidget(covariant _AdminEmotionWheelCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.data != widget.data || oldWidget.isDonation != widget.isDonation) {
+    if (oldWidget.data != widget.data ||
+        oldWidget.isDonation != widget.isDonation ||
+        oldWidget.reloadTrigger != widget.reloadTrigger) {
       _hoveredId = null;
       _selectedId = null;
       _introController.forward(from: 0);
@@ -5239,8 +5480,12 @@ class _EmotionWheelPainter extends CustomPainter {
 /// hover/tap focus expansion with non-active dimming, and grouped value/percentage/label badges.
 class _EventAttendanceFunnelChart extends StatefulWidget {
   final List<Map<String, dynamic>> stages;
+  final int reloadTrigger;
 
-  const _EventAttendanceFunnelChart({required this.stages});
+  const _EventAttendanceFunnelChart({
+    required this.stages,
+    this.reloadTrigger = 0,
+  });
 
   @override
   State<_EventAttendanceFunnelChart> createState() => _EventAttendanceFunnelChartState();
@@ -5263,7 +5508,7 @@ class _EventAttendanceFunnelChartState extends State<_EventAttendanceFunnelChart
   @override
   void didUpdateWidget(covariant _EventAttendanceFunnelChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stages != widget.stages) {
+    if (oldWidget.stages != widget.stages || oldWidget.reloadTrigger != widget.reloadTrigger) {
       _hoveredIndex = null;
       _introController.forward(from: 0);
     }
@@ -5350,9 +5595,8 @@ class _EventAttendanceFunnelChartState extends State<_EventAttendanceFunnelChart
                     final bool isHovered = _hoveredIndex == i;
                     final bool isDimmed = _hoveredIndex != null && _hoveredIndex != i;
 
-                    final double startDelay = (i * 0.10).clamp(0.0, 0.5);
-                    final double localProgress = ((_introController.value - startDelay) / (1.0 - startDelay)).clamp(0.0, 1.0);
-                    final double growScale = Curves.easeOutBack.transform(localProgress).clamp(0.0, 1.06);
+                    final double localProgress = _introController.value.clamp(0.0, 1.0);
+                    final double growScale = Curves.easeOutCubic.transform(localProgress).clamp(0.0, 1.0);
 
                     return Container(
                       width: segW,

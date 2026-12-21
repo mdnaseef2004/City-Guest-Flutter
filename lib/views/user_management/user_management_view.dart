@@ -31,9 +31,10 @@ class _UserManagementViewState extends State<UserManagementView> {
     try {
       final list = await SupabaseService.getUsers();
       list.sort((a, b) {
-        if (a.isSuperAdmin != b.isSuperAdmin) {
-          return a.isSuperAdmin ? -1 : 1;
-        }
+        int rank(Profile p) => p.isSuperAdmin ? 0 : (p.isCro ? 1 : 2);
+        final rA = rank(a);
+        final rB = rank(b);
+        if (rA != rB) return rA.compareTo(rB);
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
       if (mounted) {
@@ -54,12 +55,12 @@ class _UserManagementViewState extends State<UserManagementView> {
     AppUtils.showSnackBar(context, '${user.name} status updated');
   }
 
-  // Open Create User Dialog (Super Admin)
-  void _openCreateUserDialog() {
+  // Open Create User Dialog (Super Admin — optionally pre-locked to CRO ID creation)
+  void _openCreateUserDialog({String initialRole = 'sub_admin', bool lockRole = false}) {
     final nameController = TextEditingController();
     final emailController = TextEditingController();
     final passwordController = TextEditingController();
-    String role = 'sub_admin';
+    String role = initialRole;
 
     showDialog(
       context: context,
@@ -67,25 +68,64 @@ class _UserManagementViewState extends State<UserManagementView> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('Add New Admin Account'),
+              title: Text(
+                lockRole && initialRole == 'cro'
+                    ? 'Create CRO Account ID'
+                    : 'Add New Admin Account',
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Full Name *')),
+                  TextField(
+                    controller: nameController,
+                    decoration: InputDecoration(
+                      labelText: lockRole && initialRole == 'cro' ? 'CRO Full Name *' : 'Full Name *',
+                    ),
+                  ),
                   const SizedBox(height: 12),
-                  TextField(controller: emailController, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email Address *')),
+                  TextField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      labelText: lockRole && initialRole == 'cro' ? 'CRO Login ID (Email) *' : 'Email Address *',
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   TextField(controller: passwordController, obscureText: true, decoration: const InputDecoration(labelText: 'Password *')),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: role,
-                    decoration: const InputDecoration(labelText: 'Role'),
-                    items: const [
-                      DropdownMenuItem(value: 'sub_admin', child: Text('Sub Admin')),
-                      DropdownMenuItem(value: 'super_admin', child: Text('Super Admin')),
-                    ],
-                    onChanged: (val) => setDialogState(() => role = val ?? 'sub_admin'),
-                  ),
+                  if (lockRole && initialRole == 'cro')
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF2563EB).withValues(alpha: 0.35)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.support_agent_rounded, size: 18, color: Color(0xFF2563EB)),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Role: Customer Relation Officer (CRO)',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF2563EB)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      value: role,
+                      decoration: const InputDecoration(labelText: 'Role'),
+                      items: const [
+                        DropdownMenuItem(value: 'sub_admin', child: Text('Sub Admin')),
+                        DropdownMenuItem(value: 'cro', child: Text('Customer Relation Officer (CRO)')),
+                        DropdownMenuItem(value: 'super_admin', child: Text('Super Admin')),
+                      ],
+                      onChanged: (val) => setDialogState(() => role = val ?? 'sub_admin'),
+                    ),
                 ],
               ),
               actions: [
@@ -109,7 +149,9 @@ class _UserManagementViewState extends State<UserManagementView> {
                         Navigator.pop(ctx);
                         AppUtils.showSnackBar(
                           context,
-                          'Admin user account created successfully!',
+                          role == 'cro'
+                              ? 'Customer Relation Officer (CRO) ID created!'
+                              : 'Admin user account created successfully!',
                           icon: Icons.person_add_alt_1_rounded,
                         );
                         _loadUsers();
@@ -122,7 +164,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                       if (mounted) AppUtils.showSnackBar(ctx, msg, isError: true);
                     }
                   },
-                  child: const Text('Create User'),
+                  child: Text(lockRole && initialRole == 'cro' ? 'Create CRO ID' : 'Create User'),
                 ),
               ],
             );
@@ -135,7 +177,9 @@ class _UserManagementViewState extends State<UserManagementView> {
   // Open Edit User Dialog
   void _openEditUserDialog(Profile user) {
     final nameController = TextEditingController(text: user.name);
-    String role = user.role;
+    String role = (user.role == 'super_admin' || user.role == 'cro' || user.role == 'sub_admin')
+        ? user.role
+        : 'sub_admin';
 
     showDialog(
       context: context,
@@ -154,6 +198,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                     decoration: const InputDecoration(labelText: 'Role'),
                     items: const [
                       DropdownMenuItem(value: 'sub_admin', child: Text('Sub Admin')),
+                      DropdownMenuItem(value: 'cro', child: Text('Customer Relation Officer (CRO)')),
                       DropdownMenuItem(value: 'super_admin', child: Text('Super Admin')),
                     ],
                     onChanged: (val) => setDialogState(() => role = val ?? 'sub_admin'),
@@ -278,11 +323,27 @@ class _UserManagementViewState extends State<UserManagementView> {
       floatingActionButton: isSuperAdmin
           ? Padding(
               padding: const EdgeInsets.only(bottom: 75),
-              child: FloatingActionButton.extended(
-                onPressed: _openCreateUserDialog,
-                icon: const Icon(Icons.person_add),
-                label: const Text('Add Admin Account', style: TextStyle(fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.adaptiveAccent(context),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.extended(
+                    heroTag: 'create_cro_fab',
+                    onPressed: () => _openCreateUserDialog(initialRole: 'cro', lockRole: true),
+                    icon: const Icon(Icons.support_agent_rounded),
+                    label: const Text('Create CRO ID', style: TextStyle(fontWeight: FontWeight.bold)),
+                    backgroundColor: const Color(0xFF2563EB),
+                    foregroundColor: Colors.white,
+                  ),
+                  const SizedBox(width: 10),
+                  FloatingActionButton.extended(
+                    heroTag: 'add_admin_fab',
+                    onPressed: () => _openCreateUserDialog(),
+                    icon: const Icon(Icons.person_add),
+                    label: const Text('Add Admin', style: TextStyle(fontWeight: FontWeight.bold)),
+                    backgroundColor: AppColors.adaptiveAccent(context),
+                    foregroundColor: Colors.white,
+                  ),
+                ],
               ),
             )
           : null,
@@ -310,7 +371,9 @@ class _UserManagementViewState extends State<UserManagementView> {
                               radius: 22,
                               backgroundColor: u.isSuperAdmin
                                   ? AppColors.accent
-                                  : (isDark ? AppColors.darkSoftTile : AppColors.primary),
+                                  : (u.isCro
+                                      ? const Color(0xFF2563EB)
+                                      : (isDark ? AppColors.darkSoftTile : AppColors.primary)),
                               child: Text(
                                 u.name.isNotEmpty ? u.name[0].toUpperCase() : 'U',
                                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
@@ -344,7 +407,9 @@ class _UserManagementViewState extends State<UserManagementView> {
                               value: u.isActive,
                               activeThumbColor: u.isSuperAdmin
                                   ? AppColors.accent
-                                  : (isDark ? Colors.white : AppColors.primary),
+                                  : (u.isCro
+                                      ? const Color(0xFF2563EB)
+                                      : (isDark ? Colors.white : AppColors.primary)),
                               onChanged: (val) => _toggleUserActive(u),
                             ),
                           ],
@@ -358,15 +423,21 @@ class _UserManagementViewState extends State<UserManagementView> {
                               decoration: BoxDecoration(
                                 color: u.isSuperAdmin
                                     ? AppColors.accent.withValues(alpha: 0.15)
-                                    : (isDark ? AppColors.darkSoftTile : AppColors.primary.withValues(alpha: 0.10)),
+                                    : (u.isCro
+                                        ? const Color(0xFF2563EB).withValues(alpha: 0.14)
+                                        : (isDark ? AppColors.darkSoftTile : AppColors.primary.withValues(alpha: 0.10))),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${u.role.replaceAll("_", " ").toUpperCase()}  •  ${u.isActive ? "ACTIVE" : "DISABLED"}',
+                                '${u.roleDisplayName.toUpperCase()}  •  ${u.isActive ? "ACTIVE" : "DISABLED"}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: u.isSuperAdmin ? AppColors.accent : AppColors.adaptiveOnCard(context),
+                                  color: u.isSuperAdmin
+                                      ? AppColors.accent
+                                      : (u.isCro
+                                          ? const Color(0xFF2563EB)
+                                          : AppColors.adaptiveOnCard(context)),
                                 ),
                               ),
                             ),

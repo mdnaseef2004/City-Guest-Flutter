@@ -19,6 +19,7 @@ import 'reports/reports_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
+import 'cro/cro_dashboard_view.dart';
 import 'user_management/user_management_view.dart';
 import 'notifications/notifications_view.dart';
 
@@ -32,6 +33,7 @@ class MainNavigationShell extends StatefulWidget {
 class _MainNavigationShellState extends State<MainNavigationShell> {
   final GlobalKey<ScaffoldState> _mobileScaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
+  String? _reportsInitialTabKey;
   int? _hoveredNavIndex;
   RealtimeChannel? _notificationChannel;
   StreamSubscription<String?>? _notificationSelectSubscription;
@@ -55,7 +57,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   void _listenToNotificationTap() {
     _notificationSelectSubscription = NotificationService.selectNotificationStream.stream.listen((payload) {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final navItems = _getNavItems(authProvider.isSuperAdmin);
+      final navItems = _getNavItems(authProvider.isSuperAdmin, authProvider.isCro);
       final notificationIndex = navItems.indexWhere((item) => item.title == 'Notifications');
       if (notificationIndex != -1 && mounted) {
         setState(() {
@@ -105,21 +107,40 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         .subscribe();
   }
 
-  List<NavItem> _getNavItems(bool isSuperAdmin) {
+  List<NavItem> _getNavItems(bool isSuperAdmin, bool isCro) {
+    if (isCro) {
+      return [
+        NavItem(id: 'cro_dashboard', title: 'CRO Dashboard', icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent),
+        NavItem(id: 'add_cro_guest', title: 'Add Guest', icon: Icons.person_add_outlined, activeIcon: Icons.person_add),
+        NavItem(id: 'records', title: 'Records', icon: Icons.table_chart_outlined, activeIcon: Icons.table_chart),
+        NavItem(id: 'assignments', title: 'Assignments', icon: Icons.assignment_ind_outlined, activeIcon: Icons.assignment_ind),
+        NavItem(id: 'events', title: 'Events', icon: Icons.event_outlined, activeIcon: Icons.event),
+        NavItem(id: 'reports', title: 'Reports', icon: Icons.assessment_outlined, activeIcon: Icons.assessment),
+        NavItem(id: 'notifications', title: 'Notifications', icon: Icons.notifications_outlined, activeIcon: Icons.notifications),
+      ];
+    }
+
     return [
-      NavItem(title: 'Dashboard', icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard),
-      NavItem(title: 'Add Guest', icon: Icons.person_add_outlined, activeIcon: Icons.person_add),
-      NavItem(title: 'Records', icon: Icons.table_chart_outlined, activeIcon: Icons.table_chart),
-      NavItem(title: 'Assignments', icon: Icons.assignment_ind_outlined, activeIcon: Icons.assignment_ind),
-      NavItem(title: 'Events', icon: Icons.event_outlined, activeIcon: Icons.event),
-      NavItem(title: 'Reports', icon: Icons.assessment_outlined, activeIcon: Icons.assessment),
+      NavItem(id: 'dashboard', title: 'Dashboard', icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard),
       if (isSuperAdmin)
-        NavItem(title: 'Users', icon: Icons.manage_accounts_outlined, activeIcon: Icons.manage_accounts),
-      NavItem(title: 'Notifications', icon: Icons.notifications_outlined, activeIcon: Icons.notifications),
+        NavItem(id: 'cro_dashboard', title: 'CRO Dashboard', icon: Icons.support_agent_outlined, activeIcon: Icons.support_agent),
+      NavItem(id: 'add_guest', title: 'Add Guest', icon: Icons.person_add_outlined, activeIcon: Icons.person_add),
+      NavItem(id: 'records', title: 'Records', icon: Icons.table_chart_outlined, activeIcon: Icons.table_chart),
+      NavItem(id: 'assignments', title: 'Assignments', icon: Icons.assignment_ind_outlined, activeIcon: Icons.assignment_ind),
+      NavItem(id: 'events', title: 'Events', icon: Icons.event_outlined, activeIcon: Icons.event),
+      NavItem(id: 'reports', title: 'Reports', icon: Icons.assessment_outlined, activeIcon: Icons.assessment),
+      if (isSuperAdmin)
+        NavItem(id: 'users', title: 'Users', icon: Icons.manage_accounts_outlined, activeIcon: Icons.manage_accounts),
+      NavItem(id: 'notifications', title: 'Notifications', icon: Icons.notifications_outlined, activeIcon: Icons.notifications),
     ];
   }
 
-  void _openGuestInRecords(Map<String, dynamic> guest, bool isSuperAdmin) {
+  int _indexOfNav(List<NavItem> navItems, String id) {
+    final idx = navItems.indexWhere((n) => n.id == id);
+    return idx >= 0 ? idx : 0;
+  }
+
+  void _openGuestInRecords(Map<String, dynamic> guest, bool isSuperAdmin, List<NavItem> navItems) {
     final name = guest['guest_name']?.toString().trim() ?? '';
     final phone = guest['phone_number']?.toString().trim() ?? '';
     final query = name.isNotEmpty ? name : phone;
@@ -127,42 +148,101 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     if (query.isNotEmpty) {
       guestProvider.focusGuestRecord(query, isSuperAdmin);
     }
-    setState(() => _selectedIndex = 2);
+    setState(() => _selectedIndex = _indexOfNav(navItems, 'records'));
   }
 
-  Widget _getSelectedView(bool isSuperAdmin, List<NavItem> navItems) {
-    switch (_selectedIndex) {
-      case 0:
+  void _openFilteredRecords(
+    bool isSuperAdmin,
+    List<NavItem> navItems, {
+    String? startDate,
+    String? endDate,
+    String? donationFilter,
+  }) {
+    final guestProvider = Provider.of<GuestProvider>(context, listen: false);
+    guestProvider.applyPresetFilter(
+      isSuperAdmin,
+      startDate: startDate,
+      endDate: endDate,
+      donationFilter: donationFilter,
+    );
+    setState(() => _selectedIndex = _indexOfNav(navItems, 'records'));
+  }
+
+  Widget _getSelectedView(bool isSuperAdmin, bool isCro, List<NavItem> navItems) {
+    final currentId = navItems[_selectedIndex].id;
+    switch (currentId) {
+      case 'dashboard':
         return DashboardView(
-          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin, isCro),
           onOpenNotifications: () {
-            final notifIndex = isSuperAdmin ? 7 : 6;
-            setState(() => _selectedIndex = notifIndex);
+            setState(() => _selectedIndex = _indexOfNav(navItems, 'notifications'));
           },
-          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin),
+          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin, navItems),
+          onOpenFilteredRecords: ({startDate, endDate, donationFilter}) =>
+              _openFilteredRecords(
+            isSuperAdmin,
+            navItems,
+            startDate: startDate,
+            endDate: endDate,
+            donationFilter: donationFilter,
+          ),
         );
-      case 1:
+      case 'cro_dashboard':
+        return CroDashboardView(
+          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin, isCro),
+          onOpenNotifications: () {
+            setState(() => _selectedIndex = _indexOfNav(navItems, 'notifications'));
+          },
+          onOpenCroReports: () {
+            setState(() {
+              _reportsInitialTabKey = 'cro';
+              _selectedIndex = _indexOfNav(navItems, 'reports');
+            });
+          },
+          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin, navItems),
+          onOpenFilteredRecords: ({startDate, endDate, donationFilter}) =>
+              _openFilteredRecords(
+            isSuperAdmin,
+            navItems,
+            startDate: startDate,
+            endDate: endDate,
+            donationFilter: donationFilter,
+          ),
+        );
+      case 'add_guest':
         return const AddGuestView();
-      case 2:
+      case 'add_cro_guest':
+        return const AddGuestView(isCroMode: true);
+      case 'records':
         return const GuestRecordsView();
-      case 3:
+      case 'assignments':
         return const AssignmentsView();
-      case 4:
+      case 'events':
         return const EventsView();
-      case 5:
-        return const ReportsView();
-      case 6:
-        return isSuperAdmin ? const UserManagementView() : const NotificationsView();
-      case 7:
+      case 'reports':
+        return ReportsView(
+          key: ValueKey('reports_${_reportsInitialTabKey ?? 'default'}'),
+          initialTabKey: _reportsInitialTabKey,
+        );
+      case 'users':
+        return const UserManagementView();
+      case 'notifications':
         return const NotificationsView();
       default:
         return DashboardView(
-          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+          onOpenDrawer: () => _showQuickActionsSheet(navItems, isSuperAdmin, isCro),
           onOpenNotifications: () {
-            final notifIndex = isSuperAdmin ? 7 : 6;
-            setState(() => _selectedIndex = notifIndex);
+            setState(() => _selectedIndex = _indexOfNav(navItems, 'notifications'));
           },
-          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin),
+          onOpenGuestRecord: (guest) => _openGuestInRecords(guest, isSuperAdmin, navItems),
+          onOpenFilteredRecords: ({startDate, endDate, donationFilter}) =>
+              _openFilteredRecords(
+            isSuperAdmin,
+            navItems,
+            startDate: startDate,
+            endDate: endDate,
+            donationFilter: donationFilter,
+          ),
         );
     }
   }
@@ -172,7 +252,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final authProvider = Provider.of<AuthProvider>(context);
     final profile = authProvider.profile;
     final isSuperAdmin = authProvider.isSuperAdmin;
-    final navItems = _getNavItems(isSuperAdmin);
+    final isCro = authProvider.isCro;
+    final navItems = _getNavItems(isSuperAdmin, isCro);
 
     // Ensure _selectedIndex is safely within bounds
     if (_selectedIndex >= navItems.length) {
@@ -270,7 +351,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     }
 
     final Widget mobileTabletShell = QuickActionScope(
-      onOpenQuickActions: () => _showQuickActionsSheet(navItems, isSuperAdmin),
+      onOpenQuickActions: () => _showQuickActionsSheet(navItems, isSuperAdmin, isCro),
       child: Scaffold(
         key: _mobileScaffoldKey,
         resizeToAvoidBottomInset: true,
@@ -340,13 +421,17 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5),
+                                      color: isCro
+                                          ? const Color(0xFF2563EB).withValues(alpha: 0.14)
+                                          : (isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5)),
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
-                                      isSuperAdmin ? 'Super Admin' : 'Sub Admin',
+                                      isSuperAdmin ? 'Super Admin' : (isCro ? 'CRO' : 'Sub Admin'),
                                       style: GoogleFonts.plusJakartaSans(
-                                        color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857),
+                                        color: isCro
+                                            ? const Color(0xFF2563EB)
+                                            : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857)),
                                         fontSize: 10,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -476,10 +561,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             },
             child: KeyedSubtree(
               key: ValueKey<int>(_selectedIndex),
-              child: _getSelectedView(isSuperAdmin, navItems),
+              child: _getSelectedView(isSuperAdmin, isCro, navItems),
             ),
           ),
-          bottomNavigationBar: _buildLiquidBottomNavBar(navItems),
+          bottomNavigationBar: _buildLiquidBottomNavBar(navItems, isCro),
         ),
       );
 
@@ -547,14 +632,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5),
+                            color: isCro
+                                ? const Color(0xFF2563EB).withValues(alpha: 0.14)
+                                : (isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5)),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            isSuperAdmin ? 'Super Admin' : 'Sub Admin',
+                            isSuperAdmin ? 'Super Admin' : (isCro ? 'Customer Relation Officer' : 'Sub Admin'),
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 11,
-                              color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857),
+                              color: isCro
+                                  ? const Color(0xFF2563EB)
+                                  : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857)),
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -684,7 +773,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 },
                 child: KeyedSubtree(
                   key: ValueKey<int>(_selectedIndex),
-                  child: _getSelectedView(isSuperAdmin, navItems),
+                  child: _getSelectedView(isSuperAdmin, isCro, navItems),
                 ),
               ),
             ),
@@ -694,7 +783,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
-  Widget _buildLiquidBottomNavBar(List<NavItem> navItems) {
+  Widget _buildLiquidBottomNavBar(List<NavItem> navItems, bool isCro) {
     // Hide floating bottom navigation bar when soft keyboard is open on mobile to prevent blocking text fields
     if (MediaQuery.of(context).viewInsets.bottom > 0) {
       return const SizedBox.shrink();
@@ -703,7 +792,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final charcoalText = isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B);
     final warmBorder = isDark ? const Color(0xFF2D2F36) : const Color(0xFFEDE9E1);
-    final List<int> mobileIndices = [0, 1, 2, 5]; // Dashboard, Add Guest, Records, Reports
+    final List<int> mobileIndices = [
+      _indexOfNav(navItems, isCro ? 'cro_dashboard' : 'dashboard'),
+      _indexOfNav(navItems, isCro ? 'add_cro_guest' : 'add_guest'),
+      _indexOfNav(navItems, 'records'),
+      _indexOfNav(navItems, 'reports'),
+    ];
 
     int activeIndex = mobileIndices.indexOf(_selectedIndex);
     if (activeIndex == -1) {
@@ -824,7 +918,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
-  void _showQuickActionsSheet(List<NavItem> navItems, bool isSuperAdmin) {
+  void _showQuickActionsSheet(List<NavItem> navItems, bool isSuperAdmin, bool isCro) {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final warmCanvas = isDark ? AppColors.darkBackground : AppColors.background;
@@ -917,7 +1011,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         const SizedBox(width: 8),
                         Builder(
                           builder: (_) {
-                            final notifIndex = isSuperAdmin ? 7 : 6;
+                            final notifIndex = _indexOfNav(navItems, 'notifications');
                             final isNotifSelected = _selectedIndex == notifIndex;
                             return Tooltip(
                               message: 'Notifications',
@@ -983,7 +1077,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         child: ElevatedButton(
                           onPressed: () {
                             Navigator.pop(sheetCtx);
-                            setState(() => _selectedIndex = 1);
+                            setState(() => _selectedIndex = _indexOfNav(navItems, isCro ? 'add_cro_guest' : 'add_guest'));
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
@@ -1095,9 +1189,15 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 }
 
 class NavItem {
+  final String id;
   final String title;
   final IconData icon;
   final IconData activeIcon;
 
-  NavItem({required this.title, required this.icon, required this.activeIcon});
+  NavItem({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.activeIcon,
+  });
 }

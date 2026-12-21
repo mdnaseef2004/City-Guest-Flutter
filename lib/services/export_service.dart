@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:excel/excel.dart';
 import '../models/event_model.dart';
 import '../models/guest_visit.dart';
+import '../models/profile.dart';
 import '../services/pdf_service.dart';
 import '../utils/file_saver_helper.dart';
 
@@ -128,16 +129,38 @@ class ExportService {
     required List<GuestVisit> guests,
     required List<EventModel> events,
     required List<String> selectedAdminNames,
+    List<Profile> allUsers = const [],
   }) async {
     final pdfBytes = await PdfService.generateOutreachDepartmentPdf(
       filterLabel: filterLabel,
       guests: guests,
       events: events,
       selectedAdminNames: selectedAdminNames,
+      allUsers: allUsers,
     );
     await FileSaverHelper.downloadFile(
       bytes: pdfBytes,
       filename: 'outreach-department-report.pdf',
+      mimeType: 'application/pdf',
+    );
+  }
+
+  // Export Customer Relation Officer (CRO) PDF Report
+  static Future<void> exportCroReportPdf({
+    required String filterLabel,
+    required List<GuestVisit> guests,
+    required List<Profile> croUsers,
+    required List<String> selectedCroNames,
+  }) async {
+    final pdfBytes = await PdfService.generateCroReportPdf(
+      filterLabel: filterLabel,
+      guests: guests,
+      croUsers: croUsers,
+      selectedCroNames: selectedCroNames,
+    );
+    await FileSaverHelper.downloadFile(
+      bytes: pdfBytes,
+      filename: 'cro-admin-report.pdf',
       mimeType: 'application/pdf',
     );
   }

@@ -17,7 +17,9 @@ import '../../services/pdf_service.dart';
 import '../../services/supabase_service.dart';
 
 class ReportsView extends StatefulWidget {
-  const ReportsView({super.key});
+  final String? initialTabKey;
+
+  const ReportsView({super.key, this.initialTabKey});
 
   @override
   State<ReportsView> createState() => _ReportsViewState();
@@ -25,6 +27,7 @@ class ReportsView extends StatefulWidget {
 
 class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  late List<String> _tabKeys;
   final ScrollController _hScrollController = ScrollController();
   bool _isLoading = false;
   bool _isFiltersExpanded = false;
@@ -42,10 +45,33 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
   List<String> _selectedAdminNames = [];
   List<Profile> _adminUsers = [];
 
+  // CRO Report Filter States
+  String _croDateMode = 'all'; // all, daily, yesterday, date, month, custom
+  DateTime _croSingleDate = DateTime.now();
+  DateTimeRange? _croDateRange;
+  List<String> _selectedCroNames = [];
+
+  List<Profile> get _croUsers => _adminUsers.where((u) => u.isCro).toList();
+  String get _currentTabKey => _tabKeys[_tabController.index];
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    _tabKeys = [
+      'daily',
+      'monthly',
+      'custom',
+      'donations',
+      if (auth.isSuperAdmin) 'admin_perf',
+      if (auth.isSuperAdmin || auth.isCro) 'cro',
+    ];
+    final initialIdx = widget.initialTabKey != null ? _tabKeys.indexOf(widget.initialTabKey!) : 0;
+    _tabController = TabController(
+      length: _tabKeys.length,
+      vsync: this,
+      initialIndex: initialIdx >= 0 ? initialIdx : 0,
+    );
     _tabController.addListener(_handleTabChange);
     _loadReportData();
   }
@@ -66,22 +92,29 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
 
   Future<void> _loadReportData() async {
     setState(() => _isLoading = true);
-    final isSuperAdmin = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final isSuperAdmin = auth.isSuperAdmin;
 
     try {
-      List<GuestVisit> rows = [];
-      final int index = _tabController.index;
+      if ((isSuperAdmin || auth.isCro) && _adminUsers.isEmpty) {
+        if (isSuperAdmin) {
+          _adminUsers = await SupabaseService.getUsers();
+        } else if (auth.profile != null) {
+          _adminUsers = [auth.profile!];
+        }
+      }
 
-      if (index == 0) {
-        // Daily
+      List<GuestVisit> rows = [];
+      final String tabKey = _currentTabKey;
+
+      if (tabKey == 'daily') {
         final dateStr = DateFormat('yyyy-MM-dd').format(_dailyDate);
         rows = await GuestService.getAllGuestsForReports(
           startDate: dateStr,
           endDate: dateStr,
           isSuperAdmin: isSuperAdmin,
         );
-      } else if (index == 1) {
-        // Monthly
+      } else if (tabKey == 'monthly') {
         final startOfMonth = DateTime(_monthlyDate.year, _monthlyDate.month, 1);
         final endOfMonth = DateTime(_monthlyDate.year, _monthlyDate.month + 1, 0);
         rows = await GuestService.getAllGuestsForReports(
@@ -89,8 +122,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           endDate: DateFormat('yyyy-MM-dd').format(endOfMonth),
           isSuperAdmin: isSuperAdmin,
         );
-      } else if (index == 2) {
-        // Custom Range
+      } else if (tabKey == 'custom') {
         final start = _customDateRange?.start != null ? DateFormat('yyyy-MM-dd').format(_customDateRange!.start) : null;
         final end = _customDateRange?.end != null ? DateFormat('yyyy-MM-dd').format(_customDateRange!.end) : null;
         rows = await GuestService.getAllGuestsForReports(
@@ -98,8 +130,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           endDate: end,
           isSuperAdmin: isSuperAdmin,
         );
-      } else if (index == 3) {
-        // Donation
+      } else if (tabKey == 'donations') {
         final start = _donationDateRange?.start != null ? DateFormat('yyyy-MM-dd').format(_donationDateRange!.start) : null;
         final end = _donationDateRange?.end != null ? DateFormat('yyyy-MM-dd').format(_donationDateRange!.end) : null;
         rows = await GuestService.getAllGuestsForReports(
@@ -109,8 +140,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           isSuperAdmin: isSuperAdmin,
         );
         rows.sort((a, b) => b.donationAmount.compareTo(a.donationAmount));
-      } else if (index == 4) {
-        // Admin Performance
+      } else if (tabKey == 'admin_perf') {
         final start = _adminPerfDateRange?.start ?? DateTime(_monthlyDate.year, _monthlyDate.month, 1);
         final end = _adminPerfDateRange?.end ?? DateTime(_monthlyDate.year, _monthlyDate.month + 1, 0);
         final startStr = DateFormat('yyyy-MM-dd').format(start);
@@ -122,9 +152,50 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           isSuperAdmin: true,
         );
         final events = await EventService.getEvents(true);
-        _adminPerfEvents = events.where((e) => DateFormat('yyyy-MM-dd').format(e.eventDate).compareTo(startStr) >= 0 && DateFormat('yyyy-MM-dd').format(e.eventDate).compareTo(endStr) <= 0).toList();
-        if (_adminUsers.isEmpty) {
-          _adminUsers = await SupabaseService.getUsers();
+        _adminPerfEvents = events
+            .where((e) =>
+                DateFormat('yyyy-MM-dd').format(e.eventDate).compareTo(startStr) >= 0 &&
+                DateFormat('yyyy-MM-dd').format(e.eventDate).compareTo(endStr) <= 0)
+            .toList();
+      } else if (tabKey == 'cro') {
+        String? start;
+        String? end;
+        final now = DateTime.now();
+        if (_croDateMode == 'daily') {
+          start = DateFormat('yyyy-MM-dd').format(now);
+          end = start;
+        } else if (_croDateMode == 'yesterday') {
+          final yest = now.subtract(const Duration(days: 1));
+          start = DateFormat('yyyy-MM-dd').format(yest);
+          end = start;
+        } else if (_croDateMode == 'date') {
+          start = DateFormat('yyyy-MM-dd').format(_croSingleDate);
+          end = start;
+        } else if (_croDateMode == 'month') {
+          final s = DateTime(_monthlyDate.year, _monthlyDate.month, 1);
+          final e = DateTime(_monthlyDate.year, _monthlyDate.month + 1, 0);
+          start = DateFormat('yyyy-MM-dd').format(s);
+          end = DateFormat('yyyy-MM-dd').format(e);
+        } else if (_croDateMode == 'custom' && _croDateRange != null) {
+          start = DateFormat('yyyy-MM-dd').format(_croDateRange!.start);
+          end = DateFormat('yyyy-MM-dd').format(_croDateRange!.end);
+        }
+
+        final allFetched = await GuestService.getAllGuestsForReports(
+          startDate: start,
+          endDate: end,
+          isSuperAdmin: isSuperAdmin,
+        );
+        if (isSuperAdmin) {
+          final croIds = _croUsers.map((u) => u.id).toSet();
+          final croNamesLower = _croUsers.map((u) => u.name.trim().toLowerCase()).toSet();
+          rows = allFetched.where((g) {
+            if (croIds.contains(g.createdBy)) return true;
+            final hb = (g.handledBy ?? '').trim().toLowerCase();
+            return hb.isNotEmpty && croNamesLower.contains(hb);
+          }).toList();
+        } else {
+          rows = allFetched;
         }
       }
 
@@ -141,19 +212,57 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
   }
 
   void _applyLocalFilters() {
-    final dest = _selectedDonationDestination;
-    if (dest == null || dest.isEmpty) {
-      _reportRows = List<GuestVisit>.from(_allReportRows);
-      return;
-    }
-    if (dest == 'Others') {
-      _reportRows = _allReportRows.where((g) {
-        final d = (g.donationTo ?? '').trim();
-        return d.isNotEmpty && d != 'Jamiul Futuh' && d != 'Shorbahana';
+    List<GuestVisit> filtered = List<GuestVisit>.from(_allReportRows);
+
+    if (_currentTabKey == 'cro' && _selectedCroNames.isNotEmpty) {
+      final selectedLower = _selectedCroNames.map((n) => n.trim().toLowerCase()).toSet();
+      final selectedIds = _croUsers
+          .where((u) => selectedLower.contains(u.name.trim().toLowerCase()))
+          .map((u) => u.id)
+          .toSet();
+      filtered = filtered.where((g) {
+        if (selectedIds.contains(g.createdBy)) return true;
+        final hb = (g.handledBy ?? '').trim().toLowerCase();
+        final cb = (g.createdByName ?? '').trim().toLowerCase();
+        return (hb.isNotEmpty && selectedLower.contains(hb)) ||
+            (cb.isNotEmpty && selectedLower.contains(cb));
       }).toList();
-      return;
     }
-    _reportRows = _allReportRows.where((g) => (g.donationTo ?? '').trim() == dest).toList();
+
+    final dest = _selectedDonationDestination;
+    if (dest != null && dest.isNotEmpty) {
+      if (dest == 'Others') {
+        filtered = filtered.where((g) {
+          final d = (g.donationTo ?? '').trim();
+          return d.isNotEmpty && d != 'Jamiul Futuh' && d != 'Shorbahana';
+        }).toList();
+      } else {
+        filtered = filtered.where((g) => (g.donationTo ?? '').trim() == dest).toList();
+      }
+    }
+
+    _reportRows = filtered;
+  }
+
+  String _getCroFilterLabel() {
+    final now = DateTime.now();
+    switch (_croDateMode) {
+      case 'daily':
+        return 'Daily (${DateFormat('dd MMM yyyy').format(now)})';
+      case 'yesterday':
+        return 'Yesterday (${DateFormat('dd MMM yyyy').format(now.subtract(const Duration(days: 1)))})';
+      case 'date':
+        return 'Date: ${DateFormat('dd MMM yyyy').format(_croSingleDate)}';
+      case 'month':
+        return DateFormat('MMMM yyyy').format(_monthlyDate);
+      case 'custom':
+        if (_croDateRange != null) {
+          return '${DateFormat('dd MMM yyyy').format(_croDateRange!.start)} - ${DateFormat('dd MMM yyyy').format(_croDateRange!.end)}';
+        }
+        return 'Custom Date';
+      default:
+        return 'All Time';
+    }
   }
 
   List<String> _getAvailableDestinations() {
@@ -286,13 +395,27 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
     }
 
     setState(() {
-      if (_tabController.index == 0) {
+      if (_currentTabKey == 'cro') {
+        if (preset == 'All Time') {
+          _croDateMode = 'all';
+        } else if (preset == 'Today') {
+          _croDateMode = 'daily';
+        } else if (preset == 'Yesterday') {
+          _croDateMode = 'yesterday';
+        } else if (preset == 'Last Month') {
+          _croDateMode = 'custom';
+          _croDateRange = range;
+        } else {
+          _croDateMode = 'custom';
+          _croDateRange = range;
+        }
+      } else if (_currentTabKey == 'daily') {
         _dailyDate = range.start;
-      } else if (_tabController.index == 1) {
+      } else if (_currentTabKey == 'monthly') {
         _monthlyDate = range.start;
-      } else if (_tabController.index == 3) {
+      } else if (_currentTabKey == 'donations') {
         _donationDateRange = range;
-      } else if (_tabController.index == 4) {
+      } else if (_currentTabKey == 'admin_perf') {
         _adminPerfDateRange = range;
       } else {
         _customDateRange = range;
@@ -403,11 +526,14 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
               setState(() {
                 _monthlyDate = dt;
                 final range = DateTimeRange(start: startOfMonth, end: endOfMonth);
-                if (_tabController.index == 2) {
+                if (_currentTabKey == 'cro') {
+                  _croDateMode = 'month';
+                  _croDateRange = range;
+                } else if (_currentTabKey == 'custom') {
                   _customDateRange = range;
-                } else if (_tabController.index == 3) {
+                } else if (_currentTabKey == 'donations') {
                   _donationDateRange = range;
-                } else if (_tabController.index == 4) {
+                } else if (_currentTabKey == 'admin_perf') {
                   _adminPerfDateRange = range;
                 }
               });
@@ -425,8 +551,9 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
     );
   }
 
-  void _showAdminSelectionDialog() {
-    final List<String> tempSelected = List<String>.from(_selectedAdminNames);
+  void _showAdminSelectionDialog({bool croOnly = false}) {
+    final List<Profile> sourceList = croOnly ? _croUsers : _adminUsers;
+    final List<String> tempSelected = List<String>.from(croOnly ? _selectedCroNames : _selectedAdminNames);
     final searchCtrl = TextEditingController();
 
     showDialog(
@@ -435,15 +562,20 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final query = searchCtrl.text.toLowerCase().trim();
-            final filteredAdmins = _adminUsers.where((u) => u.name.toLowerCase().contains(query)).toList();
+            final filteredAdmins = sourceList.where((u) => u.name.toLowerCase().contains(query)).toList();
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  Icon(Icons.badge_outlined, color: AppColors.adaptiveAccent(context)),
+                  Icon(croOnly ? Icons.support_agent_rounded : Icons.badge_outlined, color: AppColors.adaptiveAccent(context)),
                   const SizedBox(width: 10),
-                  const Text('Select Admin Names', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Expanded(
+                    child: Text(
+                      croOnly ? 'Select CRO Admins' : 'Select Admin Names',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                  ),
                 ],
               ),
               content: SizedBox(
@@ -453,11 +585,11 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                   children: [
                     TextField(
                       controller: searchCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Search admin name...',
-                        prefixIcon: Icon(Icons.search, size: 18),
+                      decoration: InputDecoration(
+                        hintText: croOnly ? 'Search CRO name...' : 'Search admin name...',
+                        prefixIcon: const Icon(Icons.search, size: 18),
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (_) => setDialogState(() {}),
                     ),
@@ -468,7 +600,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                         TextButton.icon(
                           onPressed: () => setDialogState(() {
                             tempSelected.clear();
-                            tempSelected.addAll(_adminUsers.map((u) => u.name));
+                            tempSelected.addAll(sourceList.map((u) => u.name));
                           }),
                           icon: const Icon(Icons.select_all, size: 16),
                           label: const Text('Select All', style: TextStyle(fontSize: 12)),
@@ -484,34 +616,40 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                     ),
                     const Divider(height: 1),
                     const SizedBox(height: 6),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: filteredAdmins.map<Widget>((u) {
-                            final isChecked = tempSelected.contains(u.name);
-                            return CheckboxListTile(
-                              dense: true,
-                              visualDensity: VisualDensity.compact,
-                              title: Text(
-                                '${u.name} (${u.role == "super_admin" ? "Super Admin" : "Sub Admin"})',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                              ),
-                              value: isChecked,
-                              activeColor: AppColors.accent,
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  if (val == true) {
-                                    tempSelected.add(u.name);
-                                  } else {
-                                    tempSelected.remove(u.name);
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
+                    if (filteredAdmins.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('No matching accounts found.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                      )
+                    else
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: filteredAdmins.map<Widget>((u) {
+                              final isChecked = tempSelected.contains(u.name);
+                              return CheckboxListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                title: Text(
+                                  '${u.name} (${u.shortRoleLabel})',
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
+                                value: isChecked,
+                                activeColor: AppColors.accent,
+                                onChanged: (val) {
+                                  setDialogState(() {
+                                    if (val == true) {
+                                      tempSelected.add(u.name);
+                                    } else {
+                                      tempSelected.remove(u.name);
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -524,7 +662,12 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                   style: ElevatedButton.styleFrom(backgroundColor: AppColors.adaptiveAccent(context), foregroundColor: Colors.white),
                   onPressed: () {
                     setState(() {
-                      _selectedAdminNames = List<String>.from(tempSelected);
+                      if (croOnly) {
+                        _selectedCroNames = List<String>.from(tempSelected);
+                        _applyLocalFilters();
+                      } else {
+                        _selectedAdminNames = List<String>.from(tempSelected);
+                      }
                     });
                     Navigator.pop(ctx);
                   },
@@ -540,7 +683,8 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final isSuperAdmin = Provider.of<AuthProvider>(context).isSuperAdmin;
+    final auth = Provider.of<AuthProvider>(context);
+    final isSuperAdmin = auth.isSuperAdmin;
 
     return Scaffold(
       appBar: AppBar(
@@ -556,13 +700,24 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
           unselectedLabelColor: AppColors.adaptiveSecondary(context),
           labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
           unselectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-          tabs: [
-            const Tab(height: 36, text: 'Daily'),
-            const Tab(height: 36, text: 'Monthly'),
-            const Tab(height: 36, text: 'Custom Range'),
-            const Tab(height: 36, text: 'Donations'),
-            if (isSuperAdmin) const Tab(height: 36, text: 'Admin Performance'),
-          ],
+          tabs: _tabKeys.map((k) {
+            switch (k) {
+              case 'daily':
+                return const Tab(height: 36, text: 'Daily');
+              case 'monthly':
+                return const Tab(height: 36, text: 'Monthly');
+              case 'custom':
+                return const Tab(height: 36, text: 'Custom Range');
+              case 'donations':
+                return const Tab(height: 36, text: 'Donations');
+              case 'admin_perf':
+                return const Tab(height: 36, text: 'Admin Performance');
+              case 'cro':
+                return const Tab(height: 36, text: 'CRO Reports');
+              default:
+                return const Tab(height: 36, text: 'Report');
+            }
+          }).toList(),
         ),
       ),
       body: SingleChildScrollView(
@@ -588,7 +743,8 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Text('Filter', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                              if (_selectedDonationDestination != null) ...[
+                              if (_selectedDonationDestination != null ||
+                                  (_currentTabKey == 'cro' && _selectedCroNames.isNotEmpty)) ...[
                                 const SizedBox(width: 6),
                                 Container(
                                   width: 7,
@@ -632,14 +788,22 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                 );
                               }
                             } else if (value == 'pdf') {
-                              if (_tabController.index == 4) {
+                              if (_currentTabKey == 'admin_perf') {
                                 await ExportService.exportOutreachDepartmentPdf(
                                   filterLabel: DateFormat('MMMM yyyy').format(_monthlyDate),
                                   guests: _reportRows,
                                   events: _adminPerfEvents,
                                   selectedAdminNames: _selectedAdminNames,
+                                  allUsers: _adminUsers,
                                 );
-                              } else if (_tabController.index == 3) {
+                              } else if (_currentTabKey == 'cro') {
+                                await ExportService.exportCroReportPdf(
+                                  filterLabel: _getCroFilterLabel(),
+                                  guests: _reportRows,
+                                  croUsers: _croUsers,
+                                  selectedCroNames: _selectedCroNames,
+                                );
+                              } else if (_currentTabKey == 'donations') {
                                 await ExportService.exportDonationsPdf(
                                   reportTitle: _selectedDonationDestination != null
                                       ? 'Donations Report ($_selectedDonationDestination)'
@@ -703,14 +867,14 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                     runSpacing: 8,
                                     crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
-                                      if (_tabController.index == 0) ...[
+                                      if (_currentTabKey == 'daily') ...[
                                         _buildPresetButton('Today'),
                                         _buildPresetButton('Yesterday'),
-                                      ] else if (_tabController.index == 1) ...[
+                                      ] else if (_currentTabKey == 'monthly') ...[
                                         _buildPresetButton('This Month'),
                                         _buildPresetButton('Last Month'),
                                         _buildSelectMonthDropdown(),
-                                      ] else if (_tabController.index == 4) ...[
+                                      ] else if (_currentTabKey == 'admin_perf') ...[
                                         _buildPresetButton('Today'),
                                         _buildPresetButton('Yesterday'),
                                         _buildPresetButton('This Week'),
@@ -730,7 +894,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                           _loadReportData();
                                         }),
                                         OutlinedButton.icon(
-                                          onPressed: _showAdminSelectionDialog,
+                                          onPressed: () => _showAdminSelectionDialog(),
                                           icon: Icon(Icons.check_box_outlined, size: 16, color: AppColors.adaptiveAccent(context)),
                                           label: Text(
                                             _selectedAdminNames.isEmpty
@@ -744,15 +908,70 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                                           ),
                                         ),
+                                      ] else if (_currentTabKey == 'cro') ...[
+                                        _buildPresetButton('All Time'),
+                                        _buildPresetButton('Today'),
+                                        _buildPresetButton('Yesterday'),
+                                        _buildDatePicker(
+                                          'Select Date',
+                                          _croDateMode == 'date' ? _croSingleDate : null,
+                                          (date) {
+                                            setState(() {
+                                              _croDateMode = 'date';
+                                              _croSingleDate = date;
+                                            });
+                                            _loadReportData();
+                                          },
+                                        ),
+                                        _buildSelectMonthDropdown(),
+                                        _buildDatePicker(
+                                          'Start Date',
+                                          _croDateMode == 'custom' ? _croDateRange?.start : null,
+                                          (date) {
+                                            setState(() {
+                                              _croDateMode = 'custom';
+                                              _croDateRange = DateTimeRange(start: date, end: _croDateRange?.end ?? date);
+                                            });
+                                            _loadReportData();
+                                          },
+                                        ),
+                                        const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                        _buildDatePicker(
+                                          'End Date',
+                                          _croDateMode == 'custom' ? _croDateRange?.end : null,
+                                          (date) {
+                                            setState(() {
+                                              _croDateMode = 'custom';
+                                              _croDateRange = DateTimeRange(start: _croDateRange?.start ?? date, end: date);
+                                            });
+                                            _loadReportData();
+                                          },
+                                        ),
+                                        if (isSuperAdmin)
+                                          OutlinedButton.icon(
+                                            onPressed: () => _showAdminSelectionDialog(croOnly: true),
+                                            icon: const Icon(Icons.checklist_rounded, size: 16, color: Color(0xFF2563EB)),
+                                            label: Text(
+                                              _selectedCroNames.isEmpty
+                                                  ? 'Select CRO Admins (All)'
+                                                  : '${_selectedCroNames.length} CRO(s) Selected',
+                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                              side: const BorderSide(color: Color(0xFF2563EB), width: 1.2),
+                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                            ),
+                                          ),
                                       ] else ...[
                                         _buildPresetButton('Today'),
                                         _buildPresetButton('Yesterday'),
                                         _buildPresetButton('This Week'),
                                         _buildPresetButton('This Month'),
                                         _buildSelectMonthDropdown(),
-                                        _buildDatePicker('Start Date', _tabController.index == 3 ? _donationDateRange?.start : _customDateRange?.start, (date) {
+                                        _buildDatePicker('Start Date', _currentTabKey == 'donations' ? _donationDateRange?.start : _customDateRange?.start, (date) {
                                           setState(() {
-                                            if (_tabController.index == 3) {
+                                            if (_currentTabKey == 'donations') {
                                               _donationDateRange = DateTimeRange(start: date, end: _donationDateRange?.end ?? date);
                                             } else {
                                               _customDateRange = DateTimeRange(start: date, end: _customDateRange?.end ?? date);
@@ -761,9 +980,9 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                           _loadReportData();
                                         }),
                                         const Text('›', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                        _buildDatePicker('End Date', _tabController.index == 3 ? _donationDateRange?.end : _customDateRange?.end, (date) {
+                                        _buildDatePicker('End Date', _currentTabKey == 'donations' ? _donationDateRange?.end : _customDateRange?.end, (date) {
                                           setState(() {
-                                            if (_tabController.index == 3) {
+                                            if (_currentTabKey == 'donations') {
                                               _donationDateRange = DateTimeRange(start: _donationDateRange?.start ?? date, end: date);
                                             } else {
                                               _customDateRange = DateTimeRange(start: _customDateRange?.start ?? date, end: date);
@@ -815,12 +1034,14 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _tabController.index == 3 ? 'Highest Donation' : 'Total Guests',
+                            _currentTabKey == 'donations'
+                                ? 'Highest Donation'
+                                : (_currentTabKey == 'cro' ? 'Total CRO Guests' : 'Total Guests'),
                             style: TextStyle(color: AppColors.adaptiveSecondary(context), fontSize: 14),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            _tabController.index == 3
+                            _currentTabKey == 'donations'
                                 ? AppUtils.formatCurrency(_highestDonation)
                                 : _reportRows.length.toString(),
                             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.accent),
@@ -833,6 +1054,64 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
               ],
             ),
             const SizedBox(height: 20),
+
+            // CRO Admin Summary Card (shown on CRO Reports tab)
+            if (_currentTabKey == 'cro' && !_isLoading && isSuperAdmin) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'CRO Admin Summary',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            _getCroFilterLabel(),
+                            style: TextStyle(fontSize: 12, color: AppColors.adaptiveSecondary(context)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (_croUsers.isEmpty)
+                        const Text('No Customer Relation Officer accounts found.')
+                      else
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: DataTable(
+                            columns: const [
+                              DataColumn(label: Text('CRO Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                              DataColumn(label: Text('Guests', style: TextStyle(fontWeight: FontWeight.bold))),
+                              DataColumn(label: Text('Donations (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
+                            ],
+                            rows: _croUsers
+                                .where((u) => _selectedCroNames.isEmpty || _selectedCroNames.contains(u.name))
+                                .map((cro) {
+                              final matching = _reportRows.where((g) {
+                                return g.createdBy == cro.id ||
+                                    (g.handledBy ?? '').trim().toLowerCase() == cro.name.trim().toLowerCase();
+                              }).toList();
+                              final sum = matching.fold(0.0, (s, g) => s + g.donationAmount);
+                              return DataRow(
+                                cells: [
+                                  DataCell(Text(cro.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+                                  DataCell(Text('${matching.length}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                                  DataCell(Text(AppUtils.formatCurrency(sum))),
+                                ],
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // Report Detailed Table
             _isLoading
@@ -869,7 +1148,7 @@ class _ReportsViewState extends State<ReportsView> with SingleTickerProviderStat
                                     DataCell(Text(g.phoneNumber)),
                                     DataCell(Text(g.place)),
                                     DataCell(Text(g.isInternational ? (g.country ?? 'Intl') : (g.state ?? g.district))),
-                                    DataCell(Text(g.purpose)),
+                                    DataCell(Text(g.purpose.trim().isEmpty ? '-' : g.purpose)),
                                     DataCell(Text(g.donationAmount > 0 ? AppUtils.formatCurrency(g.donationAmount) : '-')),
                                     DataCell(Text((g.donationTo != null && g.donationTo!.trim().isNotEmpty) ? g.donationTo! : '-')),
                                     DataCell(Text(g.receiptNo ?? '-')),

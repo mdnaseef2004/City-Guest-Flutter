@@ -11,6 +11,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _profile != null;
   bool get isSuperAdmin => _profile?.isSuperAdmin ?? false;
+  bool get isCro => _profile?.isCro ?? false;
   String? get errorMessage => _errorMessage;
 
   AuthProvider() {
