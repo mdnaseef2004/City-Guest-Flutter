@@ -32,11 +32,29 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Decode Play Store signing credentials
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEY_PROPERTIES_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > android/app/upload-keystore.jks
+            echo "$ANDROID_KEY_PROPERTIES_BASE64" | tr -d '\r\n' | base64 -d > android/app/key.properties
+            echo "Play Store upload keystore and key.properties configured."
+          else
+            echo "::warning::Signing secrets missing; build will use debug signing."
+          fi
+
       - name: Build Android Release APK
         run: flutter build apk --release --no-tree-shake-icons --android-skip-build-dependency-validation
 
       - name: Build Android Release App Bundle
         run: flutter build appbundle --release --no-tree-shake-icons --android-skip-build-dependency-validation
+
+      - name: Verify AAB release signature
+        run: |
+          jarsigner -verify -strict build/app/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | grep -E "Owner:|Issuer:|Valid" || true
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
