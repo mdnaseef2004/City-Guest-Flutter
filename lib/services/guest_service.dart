@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/guest_visit.dart';
 import '../models/visited_place.dart';
@@ -24,14 +25,32 @@ class GuestService {
     return (response as List).isNotEmpty;
   }
 
-  // Upload Guest Photo to Supabase Storage
+  // Upload Guest Photo Bytes to Supabase Storage (works on Web, Mobile, and Desktop)
+  static Future<String> uploadGuestPhotoBytes(
+    Uint8List bytes, {
+    String ext = 'jpg',
+  }) async {
+    final cleanExt = ext.toLowerCase().replaceAll('.', '');
+    final safeExt = (cleanExt == 'png' || cleanExt == 'webp') ? cleanExt : 'jpg';
+    final mime = safeExt == 'png'
+        ? 'image/png'
+        : (safeExt == 'webp' ? 'image/webp' : 'image/jpeg');
+    final fileName = 'photos/guest-photo-${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+
+    await _client.storage.from('guest-pdfs').uploadBinary(
+          fileName,
+          bytes,
+          fileOptions: FileOptions(contentType: mime, upsert: false),
+        );
+    return _client.storage.from('guest-pdfs').getPublicUrl(fileName);
+  }
+
+  // Legacy File wrapper
   static Future<String?> uploadGuestPhoto(File imageFile) async {
     try {
-      final fileExt = imageFile.path.split('.').last;
-      final fileName = 'photos/guest-photo-${DateTime.now().millisecondsSinceEpoch}.$fileExt';
-      
-      await _client.storage.from('guest-pdfs').upload(fileName, imageFile);
-      return _client.storage.from('guest-pdfs').getPublicUrl(fileName);
+      final bytes = await imageFile.readAsBytes();
+      final ext = imageFile.path.contains('.') ? imageFile.path.split('.').last : 'jpg';
+      return await uploadGuestPhotoBytes(bytes, ext: ext);
     } catch (e) {
       return null;
     }

@@ -7,6 +7,7 @@ import '../../config/constants.dart';
 import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
 import '../../core/widgets/pacman_loader.dart';
+import '../../core/widgets/profile_settings_dialog.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/guest_service.dart';
@@ -546,6 +547,22 @@ class _CroDashboardViewState extends State<CroDashboardView> {
                                 ),
                               );
                             },
+                          ),
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message: 'Profile Settings',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => showProfileSettingsModal(context, onSaved: _loadStats),
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: _softTileBg(context),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(Icons.manage_accounts_outlined, size: 18, color: _charcoalText(context)),
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 8),
                           Tooltip(

@@ -79,9 +79,18 @@ class AuthProvider extends ChangeNotifier {
 
     Map<String, dynamic> updates = {};
     if (name != null) updates['name'] = name.trim();
-    if (profilePicture != null) updates['profile_picture'] = profilePicture.trim();
-    if (dateOfBirth != null) updates['date_of_birth'] = dateOfBirth;
-    if (phoneNumber != null) updates['phone_number'] = phoneNumber.trim();
+    if (profilePicture != null) {
+      final cleanPic = profilePicture.trim();
+      updates['profile_picture'] = cleanPic.isEmpty ? null : cleanPic;
+    }
+    if (dateOfBirth != null) {
+      final cleanDob = dateOfBirth.trim();
+      updates['date_of_birth'] = cleanDob.isEmpty ? null : cleanDob;
+    }
+    if (phoneNumber != null) {
+      final cleanPhone = phoneNumber.trim();
+      updates['phone_number'] = cleanPhone.isEmpty ? null : cleanPhone;
+    }
 
     if (updates.isNotEmpty) {
       await SupabaseService.updateProfile(user.id, updates);

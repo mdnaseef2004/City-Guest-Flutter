@@ -1,4 +1,6 @@
-import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -48,7 +50,8 @@ class _AddGuestViewState extends State<AddGuestView> {
   String? _selectedDonationTo;
   String? _selectedOccupation;
   bool _isInternational = false;
-  File? _guestPhoto;
+  Uint8List? _guestPhotoBytes;
+  String _guestPhotoExt = 'jpg';
   bool _isSaving = false;
 
   List<Profile> _allAdminUsers = [];
@@ -105,17 +108,85 @@ class _AddGuestViewState extends State<AddGuestView> {
   }
 
   Future<void> _pickPhoto() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1080,
-      maxHeight: 1080,
-      imageQuality: 75,
-    );
-    if (pickedFile != null) {
-      setState(() {
-        _guestPhoto = File(pickedFile.path);
-      });
+    ImageSource? source = ImageSource.gallery;
+    final bool isMobilePlatform = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    if (isMobilePlatform) {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from Gallery'),
+                onTap: () => Navigator.pop(sheetCtx, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Take a Photo'),
+                onTap: () => Navigator.pop(sheetCtx, ImageSource.camera),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+      if (source == null) return;
+    }
+
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(
+        source: source,
+        maxWidth: 1080,
+        maxHeight: 1080,
+        imageQuality: 78,
+      );
+      if (pickedFile != null) {
+        final bytes = await pickedFile.readAsBytes();
+        final name = pickedFile.name;
+        final ext = name.contains('.') ? name.split('.').last : 'jpg';
+        if (mounted) {
+          setState(() {
+            _guestPhotoBytes = bytes;
+            _guestPhotoExt = ext;
+          });
+        }
+        return;
+      }
+    } catch (_) {
+      // Fallback to FilePicker below
+    }
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      if (result != null && result.files.isNotEmpty) {
+        final file = result.files.first;
+        Uint8List? bytes = file.bytes;
+        if (bytes == null && file.path != null) {
+          bytes = await XFile(file.path!).readAsBytes();
+        }
+        if (bytes != null && mounted) {
+          setState(() {
+            _guestPhotoBytes = bytes;
+            _guestPhotoExt = (file.extension?.isNotEmpty == true) ? file.extension! : 'jpg';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        AppUtils.showSnackBar(context, 'Unable to select photo: $e', isError: true);
+      }
     }
   }
 
@@ -178,8 +249,23 @@ class _AddGuestViewState extends State<AddGuestView> {
 
       // Upload photo if selected
       String? photoUrl;
-      if (_guestPhoto != null) {
-        photoUrl = await GuestService.uploadGuestPhoto(_guestPhoto!);
+      if (_guestPhotoBytes != null) {
+        try {
+          photoUrl = await GuestService.uploadGuestPhotoBytes(
+            _guestPhotoBytes!,
+            ext: _guestPhotoExt,
+          );
+        } catch (photoErr) {
+          if (mounted) {
+            AppUtils.showSnackBar(
+              context,
+              'Photo upload failed: $photoErr',
+              isError: true,
+            );
+          }
+          setState(() => _isSaving = false);
+          return;
+        }
       }
 
       final places = _visitedPlaces
@@ -282,7 +368,8 @@ class _AddGuestViewState extends State<AddGuestView> {
       _selectedDonationTo = null;
       _selectedOccupation = null;
       _isInternational = false;
-      _guestPhoto = null;
+      _guestPhotoBytes = null;
+      _guestPhotoExt = 'jpg';
       _visitedPlaces.clear();
     });
   }
@@ -353,8 +440,8 @@ class _AddGuestViewState extends State<AddGuestView> {
                                 ),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(25),
-                                  child: _guestPhoto != null
-                                      ? Image.file(_guestPhoto!, fit: BoxFit.cover)
+                                  child: _guestPhotoBytes != null
+                                      ? Image.memory(_guestPhotoBytes!, fit: BoxFit.cover)
                                       : Icon(
                                           Icons.camera_alt_outlined,
                                           size: 34,
@@ -365,15 +452,32 @@ class _AddGuestViewState extends State<AddGuestView> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          TextButton.icon(
-                            onPressed: _pickPhoto,
-                            icon: const Icon(Icons.photo_library_outlined, size: 18),
-                            label: Text(_guestPhoto == null ? 'Add Guest Photo' : 'Change Photo'),
-                            style: TextButton.styleFrom(
-                              backgroundColor: isDark ? AppColors.darkSoftTile : AppColors.softTile,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              TextButton.icon(
+                                onPressed: _pickPhoto,
+                                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                                label: Text(_guestPhotoBytes == null ? 'Add Guest Photo' : 'Change Photo'),
+                                style: TextButton.styleFrom(
+                                  backgroundColor: isDark ? AppColors.darkSoftTile : AppColors.softTile,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                              if (_guestPhotoBytes != null)
+                                TextButton.icon(
+                                  onPressed: () => setState(() => _guestPhotoBytes = null),
+                                  icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.danger),
+                                  label: const Text('Remove', style: TextStyle(color: AppColors.danger)),
+                                  style: TextButton.styleFrom(
+                                    backgroundColor: isDark ? AppColors.darkSoftTile : AppColors.softTile,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),

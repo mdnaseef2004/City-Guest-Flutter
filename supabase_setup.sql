@@ -122,7 +122,21 @@ create policy "Guest visits insert policy" on public.guest_visits for insert wit
 create policy "Guest visits update policy" on public.guest_visits for update using (created_by = auth.uid() or public.is_super_admin());
 create policy "Guest visits delete policy" on public.guest_visits for delete using (created_by = auth.uid() or public.is_super_admin());
 
--- 11. Storage Bucket Creation
+-- 11. Storage Bucket Creation & Policies
 insert into storage.buckets (id, name, public)
 values ('guest-pdfs', 'guest-pdfs', true)
 on conflict (id) do nothing;
+
+drop policy if exists "Guest media public read" on storage.objects;
+drop policy if exists "Guest media authenticated upload" on storage.objects;
+drop policy if exists "Guest media authenticated update" on storage.objects;
+create policy "Guest media public read"
+  on storage.objects for select
+  using (bucket_id = 'guest-pdfs');
+create policy "Guest media authenticated upload"
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'guest-pdfs');
+create policy "Guest media authenticated update"
+  on storage.objects for update to authenticated
+  using (bucket_id = 'guest-pdfs')
+  with check (bucket_id = 'guest-pdfs');

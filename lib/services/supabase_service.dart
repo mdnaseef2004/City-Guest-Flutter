@@ -188,12 +188,21 @@ class SupabaseService {
   }
 
   // Upload Profile Picture to Supabase Storage
-  static Future<String> uploadProfilePicture(Uint8List bytes, String userId) async {
-    final fileName = 'avatars/$userId-${DateTime.now().millisecondsSinceEpoch}.jpg';
+  static Future<String> uploadProfilePicture(
+    Uint8List bytes,
+    String userId, {
+    String ext = 'jpg',
+  }) async {
+    final cleanExt = ext.toLowerCase().replaceAll('.', '');
+    final safeExt = (cleanExt == 'png' || cleanExt == 'webp') ? cleanExt : 'jpg';
+    final mime = safeExt == 'png'
+        ? 'image/png'
+        : (safeExt == 'webp' ? 'image/webp' : 'image/jpeg');
+    final fileName = 'avatars/$userId-${DateTime.now().millisecondsSinceEpoch}.$safeExt';
     await client.storage.from('guest-pdfs').uploadBinary(
           fileName,
           bytes,
-          fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
+          fileOptions: FileOptions(contentType: mime, upsert: false),
         );
     return client.storage.from('guest-pdfs').getPublicUrl(fileName);
   }

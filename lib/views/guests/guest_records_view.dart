@@ -1,6 +1,8 @@
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -265,6 +267,10 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
     String? state = guest.state;
     String? country = guest.country;
     bool isIntl = guest.isInternational;
+    String? editPhotoUrl = guest.photoUrl;
+    Uint8List? editPhotoBytes;
+    String editPhotoExt = 'jpg';
+    bool isUploadingEditPhoto = false;
     final List<VisitedPlace> visitedPlacesList = List<VisitedPlace>.from(guest.visitedPlaces);
 
     showDialog(
@@ -282,6 +288,84 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Center(
+                        child: Column(
+                          children: [
+                            Builder(
+                              builder: (_) {
+                                ImageProvider? avatarImage;
+                                if (editPhotoBytes != null) {
+                                  avatarImage = MemoryImage(editPhotoBytes!);
+                                } else if (editPhotoUrl != null && editPhotoUrl!.trim().isNotEmpty) {
+                                  avatarImage = NetworkImage(
+                                    AppUtils.optimizePhotoUrl(editPhotoUrl!, width: 180, quality: 75),
+                                  );
+                                }
+                                return CircleAvatar(
+                                  radius: 36,
+                                  backgroundColor: AppColors.softTile,
+                                  backgroundImage: avatarImage,
+                                  child: avatarImage == null
+                                      ? const Icon(Icons.person_outline, size: 32)
+                                      : null,
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton.icon(
+                              onPressed: isUploadingEditPhoto
+                                  ? null
+                                  : () async {
+                                      try {
+                                        final picker = ImagePicker();
+                                        final xFile = await picker.pickImage(
+                                          source: ImageSource.gallery,
+                                          maxWidth: 1080,
+                                          maxHeight: 1080,
+                                          imageQuality: 78,
+                                        );
+                                        if (xFile != null) {
+                                          final bytes = await xFile.readAsBytes();
+                                          final name = xFile.name;
+                                          setDialogState(() {
+                                            editPhotoBytes = bytes;
+                                            editPhotoExt = name.contains('.') ? name.split('.').last : 'jpg';
+                                          });
+                                          return;
+                                        }
+                                        final res = await FilePicker.platform.pickFiles(
+                                          type: FileType.image,
+                                          withData: true,
+                                        );
+                                        if (res != null && res.files.isNotEmpty) {
+                                          final f = res.files.first;
+                                          final b = f.bytes ??
+                                              (f.path != null ? await XFile(f.path!).readAsBytes() : null);
+                                          if (b != null) {
+                                            setDialogState(() {
+                                              editPhotoBytes = b;
+                                              editPhotoExt = (f.extension?.isNotEmpty == true) ? f.extension! : 'jpg';
+                                            });
+                                          }
+                                        }
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          AppUtils.showSnackBar(context, 'Failed to pick photo: $e', isError: true);
+                                        }
+                                      }
+                                    },
+                              icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                              label: Text(
+                                (editPhotoBytes != null ||
+                                        (editPhotoUrl != null && editPhotoUrl!.trim().isNotEmpty))
+                                    ? 'Change Guest Photo'
+                                    : 'Add Guest Photo',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       TextField(controller: nameController, decoration: const InputDecoration(labelText: 'Guest Name *', prefixIcon: Icon(Icons.person_outline))),
                       const SizedBox(height: 12),
                       TextField(controller: phoneController, decoration: const InputDecoration(labelText: 'Phone Number *', prefixIcon: Icon(Icons.phone_outlined))),
@@ -502,10 +586,25 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                         ? (customOccupationController.text.trim().isNotEmpty ? customOccupationController.text.trim() : 'Others')
                         : selectedOccupationOpt;
 
+                    if (editPhotoBytes != null) {
+                      try {
+                        editPhotoUrl = await GuestService.uploadGuestPhotoBytes(
+                          editPhotoBytes!,
+                          ext: editPhotoExt,
+                        );
+                      } catch (photoErr) {
+                        if (context.mounted) {
+                          AppUtils.showSnackBar(context, 'Photo upload failed: $photoErr', isError: true);
+                        }
+                        return;
+                      }
+                    }
+
                     final Map<String, dynamic> updates = {
                       'guest_name': nameController.text.trim(),
                       'phone_number': phoneController.text.trim(),
                       'occupation': finalOccupation,
+                      'photo_url': editPhotoUrl,
                       'place': placeController.text.trim(),
                       'district': districtController.text.trim(),
                       'state': isIntl ? null : state,

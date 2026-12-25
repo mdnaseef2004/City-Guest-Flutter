@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../config/constants.dart';
 import '../core/responsive_layout.dart';
 import '../core/widgets/optimized_network_image.dart';
+import '../core/widgets/profile_settings_dialog.dart';
 import '../providers/auth_provider.dart';
 import '../providers/guest_provider.dart';
 import '../providers/theme_provider.dart';
@@ -393,7 +394,14 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         const SizedBox(height: 14),
                         Row(
                           children: [
-                            buildSquircleLimeAvatar(size: 48, radius: 15),
+                            InkWell(
+                              onTap: () {
+                                Navigator.pop(context);
+                                showProfileSettingsModal(context);
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: buildSquircleLimeAvatar(size: 48, radius: 15),
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -418,24 +426,48 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 5),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: isCro
-                                          ? const Color(0xFF2563EB).withValues(alpha: 0.14)
-                                          : (isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5)),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      isSuperAdmin ? 'Super Admin' : (isCro ? 'CRO' : 'Sub Admin'),
-                                      style: GoogleFonts.plusJakartaSans(
-                                        color: isCro
-                                            ? const Color(0xFF2563EB)
-                                            : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857)),
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: isCro
+                                              ? const Color(0xFF2563EB).withValues(alpha: 0.14)
+                                              : (isDark ? const Color(0xFF14532D).withValues(alpha: 0.4) : const Color(0xFFECFDF5)),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          isSuperAdmin ? 'Super Admin' : (isCro ? 'CRO' : 'Sub Admin'),
+                                          style: GoogleFonts.plusJakartaSans(
+                                            color: isCro
+                                                ? const Color(0xFF2563EB)
+                                                : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF047857)),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 6),
+                                      InkWell(
+                                        onTap: () {
+                                          Navigator.pop(context);
+                                          showProfileSettingsModal(context);
+                                        },
+                                        borderRadius: BorderRadius.circular(999),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          child: Text(
+                                            'Edit Profile',
+                                            style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: charcoalText,
+                                              decoration: TextDecoration.underline,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
