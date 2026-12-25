@@ -205,6 +205,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           ),
         );
         break;
+      case AiActionType.downloadPdf:
+      case AiActionType.scanPhoto:
+        break;
     }
   }
 

@@ -103,7 +103,7 @@ class _DashboardViewState extends State<DashboardView> {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'guest_visits',
-          callback: (payload) => _loadStatsSilent(),
+          callback: (payload) => _loadStatsSilent(force: true),
         )
         .subscribe();
   }
@@ -146,7 +146,7 @@ class _DashboardViewState extends State<DashboardView> {
     }
   }
 
-  Future<void> _loadStatsSilent() async {
+  Future<void> _loadStatsSilent({bool force = false}) async {
     if (!mounted) return;
     final isSuperAdmin = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
     try {
@@ -157,7 +157,8 @@ class _DashboardViewState extends State<DashboardView> {
         _sessionCacheUserId = SupabaseService.currentUser?.id;
         _sessionStatsCache = stats;
         _sessionTodayCache = todayList;
-        final bool hasChanges = _stats.isEmpty ||
+        final bool hasChanges = force ||
+            _stats.isEmpty ||
             stats['totalGuests'] != _stats['totalGuests'] ||
             stats['todayGuests'] != _stats['todayGuests'] ||
             stats['totalDonations'] != _stats['totalDonations'] ||
@@ -293,12 +294,24 @@ class _DashboardViewState extends State<DashboardView> {
     }
     if (allUsers.isEmpty) return [];
 
+    final Map<String, String> nameToUid = {};
+    for (final u in allUsers) {
+      final n = (u['name']?.toString() ?? '').trim().toLowerCase();
+      final id = u['id']?.toString() ?? '';
+      if (n.isNotEmpty && id.isNotEmpty) {
+        nameToUid[n] = id;
+      }
+    }
+
     final List<Map<String, dynamic>> filteredGuests = _cachedFilteredGuests;
     final Map<String, int> counts = {};
     final Map<String, double> sums = {};
     final Map<String, String> lastDates = {};
     for (final r in filteredGuests) {
-      final uid = r['created_by']?.toString() ?? '';
+      final handledName = (r['handled_by']?.toString() ?? '').trim().toLowerCase();
+      final uid = (handledName.isNotEmpty && nameToUid.containsKey(handledName))
+          ? nameToUid[handledName]!
+          : (r['created_by']?.toString() ?? '');
       if (uid.isEmpty) continue;
       counts[uid] = (counts[uid] ?? 0) + 1;
       sums[uid] = (sums[uid] ?? 0.0) + ((r['donation_amount'] ?? 0) as num).toDouble();

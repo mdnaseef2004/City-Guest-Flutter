@@ -263,6 +263,17 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
 
     final handledByController = TextEditingController(text: guest.handledBy ?? '');
     final remarksController = TextEditingController(text: guest.remarks ?? '');
+    final bool isSuperAdminDialog = Provider.of<AuthProvider>(context, listen: false).isSuperAdmin;
+    String? selectedEditHandledById;
+    if (isSuperAdminDialog && _adminUsers.isNotEmpty) {
+      final initialNameLower = handledByController.text.trim().toLowerCase();
+      final matchedByName = _adminUsers.where((u) => u.name.trim().toLowerCase() == initialNameLower).toList();
+      if (matchedByName.isNotEmpty) {
+        selectedEditHandledById = matchedByName.first.id;
+      } else if (_adminUsers.any((u) => u.id == guest.createdBy) && initialNameLower.isEmpty) {
+        selectedEditHandledById = guest.createdBy;
+      }
+    }
 
     String? state = guest.state;
     String? country = guest.country;
@@ -491,7 +502,35 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                       TextField(controller: pickedFromController, decoration: const InputDecoration(labelText: 'Picked From', prefixIcon: Icon(Icons.directions_car_outlined))),
                       const SizedBox(height: 12),
 
-                      TextField(controller: handledByController, decoration: const InputDecoration(labelText: 'Handled By *', prefixIcon: Icon(Icons.badge_outlined))),
+                      if (isSuperAdminDialog && _adminUsers.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          value: _adminUsers.any((u) => u.id == selectedEditHandledById) ? selectedEditHandledById : null,
+                          decoration: InputDecoration(
+                            labelText: 'Handled By *',
+                            hintText: handledByController.text.trim().isNotEmpty ? handledByController.text.trim() : null,
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                          ),
+                          items: _adminUsers
+                              .map((u) => DropdownMenuItem<String>(
+                                    value: u.id,
+                                    child: Text('${u.name} (${u.shortRoleLabel})', overflow: TextOverflow.ellipsis),
+                                  ))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              final matched = _adminUsers.where((u) => u.id == val).toList();
+                              if (matched.isNotEmpty) {
+                                setDialogState(() {
+                                  selectedEditHandledById = matched.first.id;
+                                  handledByController.text = matched.first.name;
+                                });
+                              }
+                            }
+                          },
+                        )
+                      else
+                        TextField(controller: handledByController, decoration: const InputDecoration(labelText: 'Handled By *', prefixIcon: Icon(Icons.badge_outlined))),
                       const SizedBox(height: 12),
 
                       TextField(controller: remarksController, maxLines: 2, decoration: const InputDecoration(labelText: 'Remarks', prefixIcon: Icon(Icons.note_alt_outlined))),
@@ -616,6 +655,8 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
                       'donation_to': finalDonationTo,
                       'picked_from': pickedFromController.text.trim(),
                       'handled_by': handledByController.text.trim(),
+                      if (selectedEditHandledById != null && selectedEditHandledById!.isNotEmpty)
+                        'created_by': selectedEditHandledById,
                       'remarks': remarksController.text.trim(),
                     };
 
@@ -625,10 +666,13 @@ class _GuestRecordsViewState extends State<GuestRecordsView> {
 
                     await GuestService.updateGuest(guest.id, updates, visitedPlacesList);
 
-                    if (isSuperAdmin && remarksController.text.trim().isNotEmpty && guest.createdBy != null) {
+                    final targetRemarkUserId = (selectedEditHandledById != null && selectedEditHandledById!.isNotEmpty)
+                        ? selectedEditHandledById!
+                        : guest.createdBy;
+                    if (isSuperAdmin && remarksController.text.trim().isNotEmpty && targetRemarkUserId.isNotEmpty) {
                       final superAdminName = Provider.of<AuthProvider>(context, listen: false).profile?.name ?? 'Super Admin';
                       await NotificationService.sendRemarkToAdmin(
-                        targetUserId: guest.createdBy!,
+                        targetUserId: targetRemarkUserId,
                         remarkText: remarksController.text.trim(),
                         superAdminName: superAdminName,
                         recordTitle: 'Guest: ${guest.guestName}',

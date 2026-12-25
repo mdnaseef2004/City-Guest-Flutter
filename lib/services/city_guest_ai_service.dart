@@ -1,14 +1,26 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../config/constants.dart';
 import '../core/utils.dart';
+import '../models/guest_visit.dart';
 import '../models/profile.dart';
+import '../utils/file_saver_helper.dart';
 import 'assignment_service.dart';
+import 'event_service.dart';
 import 'guest_service.dart';
+import 'ocr_helper.dart';
+import 'pdf_service.dart';
+import 'supabase_service.dart';
 
 enum AiActionType {
   navigate,
   filterRecords,
   openAddGuestPrefill,
   openGuestSearch,
+  downloadPdf,
+  scanPhoto,
 }
 
 class VoiceGuestDraft {
@@ -64,6 +76,8 @@ class AiQuickAction {
   final String? donationFilter;
   final String? searchQuery;
   final VoiceGuestDraft? draft;
+  final String? pdfKind;
+  final String? pdfGuestQuery;
 
   const AiQuickAction({
     required this.label,
@@ -74,6 +88,8 @@ class AiQuickAction {
     this.donationFilter,
     this.searchQuery,
     this.draft,
+    this.pdfKind,
+    this.pdfGuestQuery,
   });
 }
 
@@ -95,9 +111,97 @@ class AiReply {
   });
 }
 
+class AiHistoryItem {
+  final String query;
+  final String replyText;
+  final bool isMalayalam;
+  final DateTime timestamp;
+  final String kind; // 'chat' | 'photo' | 'pdf'
+
+  const AiHistoryItem({
+    required this.query,
+    required this.replyText,
+    required this.isMalayalam,
+    required this.timestamp,
+    this.kind = 'chat',
+  });
+
+  factory AiHistoryItem.fromJson(Map<String, dynamic> json) {
+    return AiHistoryItem(
+      query: json['query']?.toString() ?? '',
+      replyText: json['replyText']?.toString() ?? '',
+      isMalayalam: json['isMalayalam'] == true,
+      timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ?? DateTime.now(),
+      kind: json['kind']?.toString() ?? 'chat',
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'query': query,
+      'replyText': replyText,
+      'isMalayalam': isMalayalam,
+      'timestamp': timestamp.toIso8601String(),
+      'kind': kind,
+    };
+  }
+}
+
 /// Built-in bilingual (Malayalam `ml-IN` + Manglish + English) smart assistant
 /// scoped strictly to the signed-in user's role & Supabase data.
 class CityGuestAiService {
+  static const int maxRecentHistory = 5;
+
+  static String _historyStorageKey(String? userId) =>
+      'ai_agent_history_${(userId != null && userId.isNotEmpty) ? userId : 'default'}';
+
+  static Future<List<AiHistoryItem>> loadRecentHistory(String? userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_historyStorageKey(userId));
+      if (raw == null || raw.trim().isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => AiHistoryItem.fromJson(Map<String, dynamic>.from(m)))
+          .where((item) => item.query.trim().isNotEmpty)
+          .take(maxRecentHistory)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<AiHistoryItem>> saveHistoryEntry({
+    required String? userId,
+    required AiHistoryItem item,
+  }) async {
+    try {
+      final current = await loadRecentHistory(userId);
+      final normalizedQuery = item.query.trim().toLowerCase();
+      final updated = <AiHistoryItem>[
+        item,
+        ...current.where((e) => e.query.trim().toLowerCase() != normalizedQuery),
+      ].take(maxRecentHistory).toList();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _historyStorageKey(userId),
+        jsonEncode(updated.map((e) => e.toJson()).toList()),
+      );
+      return updated;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> clearHistory(String? userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_historyStorageKey(userId));
+    } catch (_) {}
+  }
+
   static bool detectMalayalamOrManglish(String text, {required bool defaultMalayalam}) {
     if (RegExp(r'[\u0D00-\u0D7F]').hasMatch(text)) return true;
     final lower = text.toLowerCase();
@@ -184,9 +288,70 @@ class CityGuestAiService {
       );
     }
 
+    // 1a. Scan Photo / Visiting Card / Slip command
+    if (_containsAny(lower, [
+      'scan photo', 'scan image', 'scan card', 'scan guest', 'upload photo',
+      'photo to text', 'ocr', 'ഫോട്ടോ സ്കാൻ', 'സ്കാൻ ചെയ്യുക', 'സ്കാൻ',
+    ]) || lower == 'scan') {
+      return AiReply(
+        text: isMl
+            ? 'ഗസ്റ്റിന്റെ പേര്, ഫോൺ നമ്പർ, സ്ഥലം എന്നിവയുള്ള ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യാൻ താഴെയുള്ള "ഫോട്ടോ സ്കാൻ" ബട്ടൺ അമർത്തുക.'
+            : 'Tap "Scan Photo Now" below to upload or capture a guest photo and convert the Name, Phone Number, and Place into text.',
+        speakText: isMl
+            ? 'ഫോട്ടോ സ്കാൻ ചെയ്യാൻ ബട്ടൺ അമർത്തുക.'
+            : 'Tap Scan Photo Now to extract guest details from an image.',
+        isMalayalam: isMl,
+        actions: [
+          AiQuickAction(
+            label: isMl ? 'ഇപ്പോൾ ഫോട്ടോ സ്കാൻ ചെയ്യുക' : 'Scan Photo Now',
+            type: AiActionType.scanPhoto,
+          ),
+        ],
+      );
+    }
+
+    // 1b. Direct PDF download request in Malayalam / English
+    final pdfReply = await _tryHandlePdfDownloadRequest(
+      rawInput: input,
+      lower: lower,
+      isSuperAdmin: isSuperAdmin,
+      isCro: isCro,
+      isMl: isMl,
+    );
+    if (pdfReply != null) return pdfReply;
+
     // 2. Quick Navigation commands
     final navReply = _tryHandleNavigation(lower, isSuperAdmin: isSuperAdmin, isCro: isCro, isMl: isMl);
     if (navReply != null) return navReply;
+
+    // 2b. Recent 5 History query
+    if (_containsAny(lower, [
+      'history', 'recent 5', 'last 5', 'recent queries', 'previous',
+      'ഹിസ്റ്ററി', 'പഴയ ചോദ്യങ്ങൾ', 'മുൻപത്തെ',
+    ])) {
+      final hist = await loadRecentHistory(profile?.id);
+      if (hist.isEmpty) {
+        return AiReply(
+          text: isMl ? 'ഇതുവരെ സമീപകാല ഹിസ്റ്ററി ഒന്നുമില്ല.' : 'No recent Agent AI history yet.',
+          speakText: isMl ? 'സമീപകാല ഹിസ്റ്ററി ലഭ്യമല്ല.' : 'No recent history yet.',
+          isMalayalam: isMl,
+        );
+      }
+      final listText = hist
+          .asMap()
+          .entries
+          .map((e) => '${e.key + 1}. ${e.value.query}')
+          .join('\n');
+      return AiReply(
+        text: isMl
+            ? 'അവസാന 5 ഹിസ്റ്ററി:\n$listText'
+            : 'Last ${hist.length} recent history:\n$listText',
+        speakText: isMl
+            ? 'അവസാന ${hist.length} ചോദ്യങ്ങളുടെ ഹിസ്റ്ററി കാണിച്ചിരിക്കുന്നു.'
+            : 'Showing your last ${hist.length} recent queries.',
+        isMalayalam: isMl,
+      );
+    }
 
     // 3. Greetings / Help
     if (_containsAny(lower, [
@@ -197,13 +362,15 @@ class CityGuestAiService {
       final textMl = 'നമസ്കാരം $userName! ഞാൻ സിറ്റി ഗസ്റ്റ് വോയിസ് അസിസ്റ്റന്റാണ്.\n'
           'നിങ്ങൾക്ക് ചോദിക്കാവുന്നവ:\n'
           '• ഇന്നത്തെ ഗസ്റ്റുകൾ എത്ര?\n'
+          '• ഇന്നത്തെ ഗസ്റ്റ് PDF ഡൗൺലോഡ് ചെയ്യുക\n'
           '• ഈ മാസത്തെ / ആകെ ഡൊണേഷൻ എത്ര?\n'
-          '• ഗസ്റ്റ് <പേര്> സ്ഥലം <സ്ഥലം> ഫോൺ <നമ്പർ> ചേർക്കുക\n'
-          '• പ്രധാന സ്ഥലങ്ങൾ / ഇവന്റുകൾ / അസൈൻമെന്റുകൾ കാണിക്കുക';
+          '• സ്കാൻ ബട്ടൺ വഴി ഫോട്ടോയിൽ നിന്ന് പേര്, നമ്പർ, സ്ഥലം എന്നിവ ടെക്സ്റ്റാക്കുക\n'
+          '• ഗസ്റ്റ് <പേര്> സ്ഥലം <സ്ഥലം> ഫോൺ <നമ്പർ> ചേർക്കുക';
       final textEn = 'Hello $userName! I am your City Guest Voice Assistant.\n'
           'Try asking:\n'
           '• "How many guests today?"\n'
-          '• "What is this month\'s donation?"\n'
+          '• "Download today\'s guests PDF" or "Download donations PDF"\n'
+          '• Tap the scan icon to convert a guest photo (Name, Phone, Place) into text\n'
           '• "Add guest Rashid from Calicut phone 9876543210"\n'
           '• "Show top places" or "Open reports"';
       return AiReply(
@@ -292,8 +459,19 @@ class CityGuestAiService {
       );
     }
 
-    // 7. Purpose of visit breakdown
+    // 7. Purpose of visit breakdown (Super Admin & Sub Admin only — CRO entries do not record purpose)
     if (_containsAny(lower, ['purpose', 'reason', 'ഉദ്ദേശ്യം', 'uddesham', 'uddeshyam', 'എന്തിനാണ്'])) {
+      if (isCro && !isSuperAdmin) {
+        return AiReply(
+          text: isMl
+              ? 'CRO അക്കൗണ്ടുകളിൽ സന്ദർശന ഉദ്ദേശ്യം (Purpose of Visit) രേഖപ്പെടുത്താറില്ല.'
+              : 'Customer Relation Officer (CRO) records do not include Purpose of Visit under admin rules.',
+          speakText: isMl
+              ? 'സിആർഒ അക്കൗണ്ടുകളിൽ സന്ദർശന ഉദ്ദേശ്യം രേഖപ്പെടുത്താറില്ല.'
+              : 'CRO accounts do not record Purpose of Visit.',
+          isMalayalam: isMl,
+        );
+      }
       if (purposes.isEmpty) {
         return AiReply(
           text: isMl ? 'സന്ദർശന ഉദ്ദേശ്യ വിവരങ്ങൾ ലഭ്യമല്ല.' : 'No guest purpose breakdown is available.',
@@ -446,12 +624,20 @@ class CityGuestAiService {
         );
       }
 
-      final perfList = isCro
-          ? List<Map<String, dynamic>>.from(stats['croPerf'] ?? [])
-          : [
-              ...List<Map<String, dynamic>>.from(stats['superAdminPerf'] ?? []),
-              ...List<Map<String, dynamic>>.from(stats['subAdminPerf'] ?? []),
-            ];
+      List<Map<String, dynamic>> perfList;
+      if (isCro || _containsAny(lower, ['cro', 'സിആർഒ'])) {
+        final croStats = isCro ? stats : await GuestService.getCroDashboardStats(true);
+        perfList = List<Map<String, dynamic>>.from(croStats['croPerf'] ?? []);
+      } else if (_containsAny(lower, ['super admin', 'superadmin'])) {
+        perfList = List<Map<String, dynamic>>.from(stats['superAdminPerf'] ?? []);
+      } else if (_containsAny(lower, ['sub admin', 'subadmin'])) {
+        perfList = List<Map<String, dynamic>>.from(stats['subAdminPerf'] ?? []);
+      } else {
+        perfList = [
+          ...List<Map<String, dynamic>>.from(stats['superAdminPerf'] ?? []),
+          ...List<Map<String, dynamic>>.from(stats['subAdminPerf'] ?? []),
+        ];
+      }
       perfList.sort((a, b) => ((b['totalEntries'] ?? 0) as int).compareTo((a['totalEntries'] ?? 0) as int));
       final topPerf = perfList.take(4).map((p) {
         return '${p['name']}: ${p['totalEntries']} guests (${AppUtils.formatCurrency(p['totalDonations'] ?? 0)})';
@@ -606,6 +792,56 @@ class CityGuestAiService {
         ],
       );
     }
+    if (_containsAny(lower, ['users', 'user management', 'യൂസേഴ്സ്'])) {
+      if (!isSuperAdmin) {
+        return AiReply(
+          text: isMl
+              ? 'യൂസർ മാനേജ്മെന്റ് സൂപ്പർ അഡ്മിനുകൾക്ക് മാത്രമേ അനുവദിച്ചിട്ടുള്ളൂ.'
+              : 'Access denied: User Management is only available to Super Admins.',
+          speakText: isMl
+              ? 'യൂസർ മാനേജ്മെന്റ് സൂപ്പർ അഡ്മിനുകൾക്ക് മാത്രമാണ്.'
+              : 'User Management is restricted to Super Admins only.',
+          isMalayalam: isMl,
+        );
+      }
+      return AiReply(
+        text: isMl ? 'യൂസർ മാനേജ്മെന്റ് തുറക്കാം.' : 'Opening User Management.',
+        speakText: isMl ? 'യൂസർ മാനേജ്മെന്റ് തുറക്കുന്നു.' : 'Opening Users.',
+        isMalayalam: isMl,
+        actions: [
+          AiQuickAction(
+            label: isMl ? 'യൂസേഴ്സ് തുറക്കുക' : 'Open Users',
+            type: AiActionType.navigate,
+            navId: 'users',
+          ),
+        ],
+      );
+    }
+    if (_containsAny(lower, ['cro dashboard', 'cro'])) {
+      if (!isSuperAdmin && !isCro) {
+        return AiReply(
+          text: isMl
+              ? 'CRO ഡാഷ്ബോർഡ് സൂപ്പർ അഡ്മിനുകൾക്കും CRO ഓഫീസർമാർക്കും മാത്രമാണ്.'
+              : 'Access denied: CRO Dashboard is restricted to Super Admins and CRO officers.',
+          speakText: isMl
+              ? 'CRO ഡാഷ്ബോർഡ് നിങ്ങൾക്ക് അനുവദിച്ചിട്ടില്ല.'
+              : 'CRO Dashboard is restricted to Super Admins and CROs.',
+          isMalayalam: isMl,
+        );
+      }
+      return AiReply(
+        text: isMl ? 'CRO ഡാഷ്ബോർഡ് തുറക്കാം.' : 'Opening CRO Dashboard.',
+        speakText: isMl ? 'CRO ഡാഷ്ബോർഡ് തുറക്കുന്നു.' : 'Opening CRO Dashboard.',
+        isMalayalam: isMl,
+        actions: [
+          AiQuickAction(
+            label: isMl ? 'CRO ഡാഷ്ബോർഡ്' : 'Open CRO Dashboard',
+            type: AiActionType.navigate,
+            navId: 'cro_dashboard',
+          ),
+        ],
+      );
+    }
     if (_containsAny(lower, ['dashboard', 'home', 'ഡാഷ്ബോർഡ്'])) {
       return AiReply(
         text: isMl ? 'ഡാഷ്ബോർഡ് തുറക്കാം.' : 'Opening Dashboard.',
@@ -616,20 +852,6 @@ class CityGuestAiService {
             label: isMl ? 'ഡാഷ്ബോർഡ്' : 'Open Dashboard',
             type: AiActionType.navigate,
             navId: isCro ? 'cro_dashboard' : 'dashboard',
-          ),
-        ],
-      );
-    }
-    if (isSuperAdmin && _containsAny(lower, ['users', 'user management', 'യൂസേഴ്സ്'])) {
-      return AiReply(
-        text: isMl ? 'യൂസർ മാനേജ്മെന്റ് തുറക്കാം.' : 'Opening User Management.',
-        speakText: isMl ? 'യൂസർ മാനേജ്മെന്റ് തുറക്കുന്നു.' : 'Opening Users.',
-        isMalayalam: isMl,
-        actions: [
-          AiQuickAction(
-            label: isMl ? 'യൂസേഴ്സ് തുറക്കുക' : 'Open Users',
-            type: AiActionType.navigate,
-            navId: 'users',
           ),
         ],
       );
@@ -847,5 +1069,741 @@ class CityGuestAiService {
       if (haystack.contains(n)) return true;
     }
     return false;
+  }
+
+  /// Extracts text from an uploaded guest slip/card/screenshot image and
+  /// parses Name, Phone Number, and Place into an editable [VoiceGuestDraft].
+  static Future<AiReply> processPhotoOcr({
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+    required bool isCro,
+    required bool preferMalayalam,
+  }) async {
+    String extractedText = '';
+    try {
+      extractedText = await extractTextFromImageBytes(
+        imageBytes,
+        mimeType: mimeType,
+      );
+    } catch (e) {
+      return AiReply(
+        text: preferMalayalam
+            ? 'ഫോട്ടോയിൽ നിന്ന് ടെക്സ്റ്റ് വായിക്കാൻ കഴിഞ്ഞില്ല ($e). വ്യക്തമായ ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യുകയോ താഴെ ടൈപ്പ് ചെയ്യുകയോ ചെയ്യുക.'
+            : 'Could not read text from the photo ($e). Please try a clearer photo or type the details below.',
+        speakText: preferMalayalam
+            ? 'ഫോട്ടോയിൽ നിന്ന് ടെക്സ്റ്റ് വായിക്കാൻ കഴിഞ്ഞില്ല.'
+            : 'Could not read text from the photo.',
+        isMalayalam: preferMalayalam,
+      );
+    }
+
+    final cleanRaw = extractedText.trim();
+    if (cleanRaw.isEmpty) {
+      return AiReply(
+        text: preferMalayalam
+            ? 'ഫോട്ടോയിൽ വ്യക്തമായ അക്ഷരങ്ങളോ നമ്പറോ കണ്ടെത്താനായില്ല. ദയവായി നല്ല വെളിച്ചത്തിൽ വ്യക്തമായ ഫോട്ടോ നൽകുക.'
+            : 'No readable text or phone number was detected in this photo. Please try a clearer, well-lit image.',
+        speakText: preferMalayalam
+            ? 'ഫോട്ടോയിൽ അക്ഷരങ്ങൾ കണ്ടെത്താനായില്ല.'
+            : 'No readable text detected in this photo.',
+        isMalayalam: preferMalayalam,
+      );
+    }
+
+    final draft = extractGuestFromOcrText(cleanRaw, isCro: isCro);
+
+    final nameVal = draft.guestName ?? (preferMalayalam ? 'കണ്ടെത്താനായില്ല' : 'Not detected');
+    final phoneVal = draft.phoneNumber ?? (preferMalayalam ? 'കണ്ടെത്താനായില്ല' : 'Not detected');
+    final placeVal = draft.place ?? (preferMalayalam ? 'കണ്ടെത്താനായില്ല' : 'Not detected');
+
+    final previewRaw = cleanRaw.length > 280 ? '${cleanRaw.substring(0, 280)}...' : cleanRaw;
+
+    final String textMl = 'ഫോട്ടോയിൽ നിന്നുള്ള ടെക്സ്റ്റ്:\n$previewRaw\n\n'
+        'തിരിച്ചറിഞ്ഞ വിവരങ്ങൾ:\n'
+        '• പേര്: $nameVal\n'
+        '• ഫോൺ നമ്പർ: $phoneVal\n'
+        '• സ്ഥലം: $placeVal\n\n'
+        'താഴെയുള്ള ബട്ടൺ അമർത്തി ആഡ് ഗസ്റ്റ് ഫോം തുറക്കാം, അല്ലെങ്കിൽ തിരുത്താൻ ടൈപ്പ് ചെയ്യുക.';
+
+    final String textEn = 'Converted Text from Photo:\n$previewRaw\n\n'
+        'Detected Guest Details:\n'
+        '• Name: $nameVal\n'
+        '• Phone: $phoneVal\n'
+        '• Place: $placeVal\n\n'
+        'Tap below to open the pre-filled Add Guest form, or reply to edit any missing field.';
+
+    String? missingSlot;
+    if (draft.guestName == null || draft.guestName!.isEmpty) {
+      missingSlot = 'name';
+    } else if (draft.phoneNumber == null || draft.phoneNumber!.isEmpty) {
+      missingSlot = 'phone';
+    } else if (draft.place == null || draft.place!.isEmpty) {
+      missingSlot = 'place';
+    } else if (!isCro && (draft.purpose == null || draft.purpose!.isEmpty)) {
+      missingSlot = 'purpose';
+    }
+
+    final speakMl = draft.guestName != null
+        ? 'ഫോട്ടോയിൽ നിന്ന് ${draft.guestName} എന്ന ഗസ്റ്റിന്റെ വിവരങ്ങൾ വായിച്ചെടുത്തു.'
+        : 'ഫോട്ടോയിൽ നിന്നുള്ള വിവരങ്ങൾ ടെക്സ്റ്റാക്കി മാറ്റിയിട്ടുണ്ട്.';
+    final speakEn = draft.guestName != null
+        ? 'Extracted text from photo for guest ${draft.guestName}. You can open the pre-filled Add Guest form now.'
+        : 'Converted the photo to text. Review the extracted details and open the Add Guest form.';
+
+    return AiReply(
+      text: preferMalayalam ? textMl : textEn,
+      speakText: preferMalayalam ? speakMl : speakEn,
+      isMalayalam: preferMalayalam,
+      updatedDraft: draft,
+      awaitingSlot: missingSlot,
+      actions: [
+        AiQuickAction(
+          label: preferMalayalam ? 'ആഡ് ഗസ്റ്റ് ഫോം തുറക്കുക' : 'Open Pre-filled Add Guest',
+          type: AiActionType.openAddGuestPrefill,
+          draft: draft,
+        ),
+      ],
+    );
+  }
+
+  /// Parses Name, Phone Number, and Place from raw multi-line OCR output.
+  static VoiceGuestDraft extractGuestFromOcrText(String rawText, {required bool isCro}) {
+    final lines = rawText
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.replaceAll(RegExp(r'\s+'), ' ').trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    String? phone;
+    String? name;
+    String? place;
+    String? purpose;
+
+    final phoneKeywordRe = RegExp(
+      r'(?:phone|ph|mob|mobile|tel|cell|contact|whatsapp|call|no\.?|number|ഫോൺ|നമ്പർ)',
+      caseSensitive: false,
+    );
+    final phoneNumberRe = RegExp(r'(?:\+?\d[\d\s\-().]{7,16}\d)');
+    final emailOrUrlRe = RegExp(r'(@|https?://|www\.)', caseSensitive: false);
+
+    String? normalizePhoneCandidate(String candidate) {
+      final hasPlus = candidate.trim().startsWith('+');
+      final digits = candidate.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 8 || digits.length > 15) return null;
+      return hasPlus ? '+$digits' : digits;
+    }
+
+    int? phoneLineIndex;
+    // Pass 1: Look for labeled phone lines first
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (!phoneKeywordRe.hasMatch(line)) continue;
+      final m = phoneNumberRe.firstMatch(line);
+      if (m != null) {
+        final norm = normalizePhoneCandidate(m.group(0)!);
+        if (norm != null) {
+          phone = norm;
+          phoneLineIndex = i;
+          break;
+        }
+      }
+    }
+    // Pass 2: Any valid phone number pattern anywhere in text
+    if (phone == null) {
+      for (int i = 0; i < lines.length; i++) {
+        for (final m in phoneNumberRe.allMatches(lines[i])) {
+          final norm = normalizePhoneCandidate(m.group(0)!);
+          if (norm != null) {
+            phone = norm;
+            phoneLineIndex = i;
+            break;
+          }
+        }
+        if (phone != null) break;
+      }
+    }
+
+    // Check explicit labeled lines for Name / Place / Purpose
+    final nameLabelRe = RegExp(
+      r'^(?:name|guest(?:\s+name)?|full\s+name|visitor|mr\.?|mrs\.?|ms\.?|dr\.?|പേര്)\s*[:\-–.]?\s*(.+)$',
+      caseSensitive: false,
+    );
+    final strictNameLabelRe = RegExp(
+      r'^(?:name|guest(?:\s+name)?|full\s+name|visitor|പേര്)\s*[:\-–]\s*(.+)$',
+      caseSensitive: false,
+    );
+    final placeLabelRe = RegExp(
+      r'^(?:place|from|address|addr|location|loc|city|town|village|district|dist|സ്ഥലം)\s*[:\-–]\s*(.+)$',
+      caseSensitive: false,
+    );
+    final purposeLabelRe = RegExp(
+      r'^(?:purpose|visit|reason|meeting|ഉദ്ദേശ്യം)\s*[:\-–]\s*(.+)$',
+      caseSensitive: false,
+    );
+
+    final Set<int> consumedIndices = {};
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final mStrictName = strictNameLabelRe.firstMatch(line);
+      if (mStrictName != null && name == null) {
+        final val = mStrictName.group(1)!.replaceAll(phoneNumberRe, '').trim();
+        if (val.isNotEmpty) {
+          name = val;
+          consumedIndices.add(i);
+          continue;
+        }
+      }
+      final mPlace = placeLabelRe.firstMatch(line);
+      if (mPlace != null && place == null) {
+        final val = mPlace.group(1)!.replaceAll(phoneNumberRe, '').trim();
+        if (val.isNotEmpty) {
+          place = val;
+          consumedIndices.add(i);
+          continue;
+        }
+      }
+      if (!isCro) {
+        final mPurpose = purposeLabelRe.firstMatch(line);
+        if (mPurpose != null && purpose == null) {
+          final val = mPurpose.group(1)!.trim();
+          if (val.isNotEmpty) {
+            purpose = val;
+            consumedIndices.add(i);
+            continue;
+          }
+        }
+      }
+    }
+
+    // Handle single-line combined entries like "Rashid 9876543210 Malappuram"
+    if (phone != null && phoneLineIndex != null && (name == null || place == null)) {
+      final phoneLine = lines[phoneLineIndex];
+      final m = phoneNumberRe.firstMatch(phoneLine);
+      if (m != null) {
+        final before = phoneLine
+            .substring(0, m.start)
+            .replaceAll(phoneKeywordRe, '')
+            .replaceAll(RegExp(r'^[:\-–,\s]+|[:\-–,\s]+$'), '')
+            .trim();
+        final after = phoneLine
+            .substring(m.end)
+            .replaceAll(RegExp(r'^[:\-–,\s]+|[:\-–,\s]+$'), '')
+            .trim();
+        if (name == null && before.length >= 2 && RegExp(r'[A-Za-z\u0D00-\u0D7F]').hasMatch(before)) {
+          name = before;
+          consumedIndices.add(phoneLineIndex);
+        }
+        if (place == null && after.length >= 2 && RegExp(r'[A-Za-z\u0D00-\u0D7F]').hasMatch(after)) {
+          place = after;
+          consumedIndices.add(phoneLineIndex);
+        }
+      }
+    }
+
+    // Heuristic pass over remaining clean text lines for Name & Place
+    final remainingLines = <String>[];
+    for (int i = 0; i < lines.length; i++) {
+      if (consumedIndices.contains(i)) continue;
+      var line = lines[i];
+      if (emailOrUrlRe.hasMatch(line)) continue;
+      // Remove phone fragment if line had leftover label or number
+      line = line
+          .replaceAll(phoneNumberRe, '')
+          .replaceAll(phoneKeywordRe, '')
+          .replaceAll(RegExp(r'^[:\-–,|•\s]+|[:\-–,|•\s]+$'), '')
+          .trim();
+      if (line.length < 2) continue;
+      if (!RegExp(r'[A-Za-z\u0D00-\u0D7F]').hasMatch(line)) continue;
+      remainingLines.add(line);
+    }
+
+    // Match known Kerala/India districts/states to help distinguish Place vs Name
+    final knownDistrictsLower = <String>{};
+    for (final list in AppConstants.districtsByState.values) {
+      for (final d in list) {
+        knownDistrictsLower.add(d.toLowerCase());
+      }
+    }
+    bool looksLikePlace(String text) {
+      final l = text.toLowerCase();
+      if (knownDistrictsLower.any((d) => l.contains(d))) return true;
+      if (l.contains(',') ||
+          RegExp(r'\b(road|rd|street|st|nagar|puram|city|dist|kerala|india|post|po|pin)\b', caseSensitive: false)
+              .hasMatch(l)) {
+        return true;
+      }
+      return false;
+    }
+
+    for (final cand in remainingLines) {
+      if (place == null && looksLikePlace(cand) && name != null) {
+        place = cand;
+        continue;
+      }
+      if (name == null) {
+        // Support comma-separated "Name, Place" on first line
+        if (cand.contains(',') && !looksLikePlace(cand.split(',').first)) {
+          final parts = cand.split(',');
+          final p0 = parts.first.trim();
+          final p1 = parts.sublist(1).join(',').trim();
+          if (p0.length >= 2) name = p0;
+          if (place == null && p1.length >= 2) place = p1;
+          continue;
+        }
+        final mTitle = nameLabelRe.firstMatch(cand);
+        name = (mTitle != null && !cand.contains(',')) ? cand : cand;
+        continue;
+      }
+      if (place == null && cand.toLowerCase() != name.toLowerCase()) {
+        place = cand;
+      }
+    }
+
+    return VoiceGuestDraft(
+      guestName: name,
+      phoneNumber: phone,
+      place: place,
+      purpose: purpose,
+    );
+  }
+
+  static Future<AiReply?> _tryHandlePdfDownloadRequest({
+    required String rawInput,
+    required String lower,
+    required bool isSuperAdmin,
+    required bool isCro,
+    required bool isMl,
+  }) async {
+    final bool hasPdfWord = _containsAny(lower, ['pdf', 'പിഡിഎഫ്', 'receipt', 'രസീത്']);
+    final bool hasDownloadVerb = _containsAny(lower, [
+      'download', 'export', 'save', 'print', 'generate', 'give me', 'send',
+      'ഡൗൺലോഡ്', 'എടുക്കുക', 'നൽകുക', 'വേണം', 'താ', 'തരൂ',
+    ]);
+    final bool hasReportTopic = _containsAny(lower, [
+      'report', 'guest', 'guests', 'donation', 'donations', 'event', 'events',
+      'cro', 'performance', 'record', 'records',
+      'റിപ്പോർട്ട്', 'ഗസ്റ്റ്', 'ഡൊണേഷൻ', 'സംഭാവന', 'ഇവന്റ്', 'റെക്കോർഡ്',
+    ]);
+
+    if (!hasPdfWord && !(hasDownloadVerb && hasReportTopic)) {
+      return null;
+    }
+
+    String? detectedKind;
+    String? guestQuery;
+
+    // Enforce admin rules on restricted report types
+    if (_containsAny(lower, ['cro', 'സിആർഒ']) && !isSuperAdmin && !isCro) {
+      return AiReply(
+        text: isMl
+            ? 'CRO റിപ്പോർട്ട് PDF സൂപ്പർ അഡ്മിനുകൾക്കും CRO ഓഫീസർമാർക്കും മാത്രമേ ഡൗൺലോഡ് ചെയ്യാൻ കഴിയൂ.'
+            : 'Access denied: CRO Reports PDF is restricted to Super Admins and CRO officers.',
+        speakText: isMl
+            ? 'CRO റിപ്പോർട്ട് നിങ്ങൾക്ക് അനുവദിച്ചിട്ടില്ല.'
+            : 'CRO reports are restricted to Super Admins and CROs.',
+        isMalayalam: isMl,
+      );
+    }
+    if (_containsAny(lower, ['performance', 'admin performance', 'പെർഫോമൻസ്']) &&
+        !isSuperAdmin &&
+        !_containsAny(lower, ['my ', 'personal', 'എന്റെ'])) {
+      return AiReply(
+        text: isMl
+            ? 'ടീം അഡ്മിൻ പെർഫോമൻസ് PDF സൂപ്പർ അഡ്മിനുകൾക്ക് മാത്രമാണ്. നിങ്ങളുടെ ഗസ്റ്റുകളുടെ PDF വേണമെങ്കിൽ "ഇന്നത്തെ ഗസ്റ്റ് PDF" അല്ലെങ്കിൽ "എന്റെ ഗസ്റ്റ് PDF" എന്ന് ചോദിക്കുക.'
+            : 'Access denied: Team Admin Performance PDF is restricted to Super Admins. Say "Download my guests PDF" or "Download today\'s guests PDF" for your own records.',
+        speakText: isMl
+            ? 'ടീം പെർഫോമൻസ് പിഡിഎഫ് സൂപ്പർ അഡ്മിനുകൾക്ക് മാത്രമാണ്.'
+            : 'Team Admin Performance PDF is only available to Super Admins.',
+        isMalayalam: isMl,
+      );
+    }
+
+    if (_containsAny(lower, ['event', 'events', 'attendance', 'ഇവന്റ്', 'പരിപാടി'])) {
+      detectedKind = 'events';
+    } else if (_containsAny(lower, ['performance', 'admin performance', 'പെർഫോമൻസ്'])) {
+      detectedKind = isSuperAdmin ? 'performance' : 'all';
+    } else if (_containsAny(lower, ['donation', 'donations', 'സംഭാവന', 'ഡൊണേഷൻ'])) {
+      detectedKind = 'donations';
+    } else if (_containsAny(lower, ['today', 'ഇന്നത്തെ', 'ഇന്ന്', 'innathe'])) {
+      detectedKind = 'today';
+    } else if (_containsAny(lower, ['yesterday', 'ഇന്നലെ', 'innale'])) {
+      detectedKind = 'yesterday';
+    } else if (_containsAny(lower, ['week', 'weekly', 'ആഴ്ച'])) {
+      detectedKind = 'week';
+    } else if (_containsAny(lower, ['month', 'monthly', 'ഈ മാസം', 'മാസത്തെ', 'masam'])) {
+      detectedKind = 'month';
+    } else if (_containsAny(lower, ['cro', 'സിആർഒ']) || (isCro && _containsAny(lower, ['report', 'റിപ്പോർട്ട്']))) {
+      detectedKind = 'cro';
+    } else if (_containsAny(lower, ['all', 'complete', 'full', 'my ', 'എല്ലാ', 'മുഴുവൻ', 'എന്റെ'])) {
+      detectedKind = 'all';
+    } else if (_containsAny(lower, ['receipt', 'രസീത്', 'for '])) {
+      final candidate = _extractPdfGuestCandidate(rawInput);
+      if (candidate.isNotEmpty) {
+        detectedKind = 'guest_receipt';
+        guestQuery = candidate;
+      }
+    }
+
+    // If user didn't specify which report (e.g. just "download pdf"), show 1-tap role-scoped PDF chips
+    if (detectedKind == null) {
+      final actions = <AiQuickAction>[
+        AiQuickAction(
+          label: isMl ? 'ഇന്നത്തെ ഗസ്റ്റ് PDF' : "Today's Guests PDF",
+          type: AiActionType.downloadPdf,
+          pdfKind: 'today',
+        ),
+        AiQuickAction(
+          label: isMl ? 'ഈ മാസത്തെ PDF' : 'This Month PDF',
+          type: AiActionType.downloadPdf,
+          pdfKind: 'month',
+        ),
+        AiQuickAction(
+          label: isMl ? 'ഡൊണേഷൻ PDF' : 'Donations PDF',
+          type: AiActionType.downloadPdf,
+          pdfKind: 'donations',
+        ),
+        AiQuickAction(
+          label: isMl ? 'എല്ലാ ഗസ്റ്റുകളും PDF' : 'All Guests PDF',
+          type: AiActionType.downloadPdf,
+          pdfKind: 'all',
+        ),
+        AiQuickAction(
+          label: isMl ? 'ഇവന്റ്സ് PDF' : 'Events PDF',
+          type: AiActionType.downloadPdf,
+          pdfKind: 'events',
+        ),
+        if (isCro || isSuperAdmin)
+          AiQuickAction(
+            label: isMl ? 'CRO റിപ്പോർട്ട് PDF' : 'CRO Report PDF',
+            type: AiActionType.downloadPdf,
+            pdfKind: 'cro',
+          ),
+        if (isSuperAdmin)
+          AiQuickAction(
+            label: isMl ? 'അഡ്മിൻ പെർഫോമൻസ് PDF' : 'Admin Performance PDF',
+            type: AiActionType.downloadPdf,
+            pdfKind: 'performance',
+          ),
+      ];
+
+      return AiReply(
+        text: isMl
+            ? 'ഏത് PDF റിപ്പോർട്ടാണ് ഡൗൺലോഡ് ചെയ്യേണ്ടതെന്ന് തിരഞ്ഞെടുക്കുക (അല്ലെങ്കിൽ "ഇന്നത്തെ ഗസ്റ്റ് PDF ഡൗൺലോഡ് ചെയ്യുക" എന്ന് ചോദിക്കുക):'
+            : 'Choose a PDF report below to download right away, or ask for a specific one (e.g. "Download today\'s guests PDF" or "Download donations PDF"):',
+        speakText: isMl
+            ? 'ഏത് പിഡിഎഫ് റിപ്പോർട്ടാണ് ഡൗൺലോഡ് ചെയ്യേണ്ടത് എന്ന് തിരഞ്ഞെടുക്കുക.'
+            : 'Please select which PDF report you would like to download.',
+        isMalayalam: isMl,
+        actions: actions,
+      );
+    }
+
+    // Generate & trigger the requested PDF download immediately!
+    final result = await executePdfDownloadAction(
+      pdfKind: detectedKind,
+      guestQuery: guestQuery,
+      isSuperAdmin: isSuperAdmin,
+      isCro: isCro,
+      isMl: isMl,
+    );
+
+    if (!result.success) {
+      return AiReply(
+        text: result.message,
+        speakText: result.speakMessage,
+        isMalayalam: isMl,
+      );
+    }
+
+    return AiReply(
+      text: result.message,
+      speakText: result.speakMessage,
+      isMalayalam: isMl,
+      actions: [
+        AiQuickAction(
+          label: isMl ? 'വീണ്ടും ഡൗൺലോഡ്' : 'Download PDF Again',
+          type: AiActionType.downloadPdf,
+          pdfKind: detectedKind,
+          pdfGuestQuery: guestQuery,
+        ),
+      ],
+    );
+  }
+
+  static String _extractPdfGuestCandidate(String input) {
+    final cleaned = input
+        .replaceAll(
+          RegExp(
+            r'\b(download|export|get|give|me|print|pdf|receipt|report|for|of|guest|the|please)\b',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(r'(ഡൗൺലോഡ്|ചെയ്യുക|പിഡിഎഫ്|രസീത്|റിപ്പോർട്ട്|ഗസ്റ്റ്|വേണം|താ)'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return cleaned.length >= 2 ? cleaned : '';
+  }
+
+  static Future<({bool success, String message, String speakMessage})> executePdfDownloadAction({
+    required String pdfKind,
+    String? guestQuery,
+    required bool isSuperAdmin,
+    required bool isCro,
+    required bool isMl,
+  }) async {
+    final now = DateTime.now();
+    final todayStr = DateFormat('yyyy-MM-dd').format(now);
+    final yesterdayStr = DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 1)));
+    final monthStartStr = DateFormat('yyyy-MM-dd').format(DateTime(now.year, now.month, 1));
+    final weekStart = now.subtract(Duration(days: now.weekday - 1));
+    final weekStartStr = DateFormat('yyyy-MM-dd').format(DateTime(weekStart.year, weekStart.month, weekStart.day));
+
+    final List<String> defaultColumns = isCro
+        ? ['name', 'phone', 'place', 'district', 'donation', 'donation_to', 'handled_by', 'date']
+        : ['name', 'phone', 'place', 'district', 'purpose', 'donation', 'handled_by', 'date'];
+
+    if (pdfKind == 'events') {
+      final events = await EventService.getEvents(isSuperAdmin);
+      if (events.isEmpty) {
+        return (
+          success: false,
+          message: isMl ? 'ഇവന്റ് വിവരങ്ങളൊന്നും ലഭ്യമല്ല.' : 'No event records found to export.',
+          speakMessage: isMl ? 'ഇവന്റ് വിവരങ്ങൾ ലഭ്യമല്ല.' : 'No event records found.',
+        );
+      }
+      final eventMaps = events
+          .map((e) => {
+                'event_name': e.eventName,
+                'event_place': e.eventPlace,
+                'members_count': e.membersCount,
+                'event_date': e.eventDate.toIso8601String(),
+                'handled_by': e.handledBy,
+              })
+          .toList();
+      final bytes = await PdfService.generateEventReportPdf(
+        reportTitle: 'Event Attendance Report',
+        events: eventMaps,
+      );
+      await FileSaverHelper.downloadFile(
+        bytes: bytes,
+        filename: 'events-report-$todayStr.pdf',
+        mimeType: 'application/pdf',
+      );
+      return (
+        success: true,
+        message: isMl
+            ? 'ഇവന്റ്സ് റിപ്പോർട്ട് PDF ഡൗൺലോഡ് ചെയ്തു (${events.length} ഇവന്റുകൾ).'
+            : 'Downloaded Events Report PDF (${events.length} events).',
+        speakMessage: isMl
+            ? 'ഇവന്റ്സ് പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.'
+            : 'Downloaded Events PDF.',
+      );
+    }
+
+    if (pdfKind == 'cro') {
+      final allUsers = isSuperAdmin ? await SupabaseService.getUsers() : <Profile>[];
+      final croUsers = isSuperAdmin
+          ? allUsers.where((u) => u.isCro).toList()
+          : (SupabaseService.currentUser != null
+              ? [await SupabaseService.getProfile(SupabaseService.currentUser!.id)]
+              : <Profile>[]);
+      final allGuests = await GuestService.getAllGuestsForReports(isSuperAdmin: isSuperAdmin);
+      List<GuestVisit> croGuests = allGuests;
+      if (isSuperAdmin && croUsers.isNotEmpty) {
+        final croIds = croUsers.map((u) => u.id).toSet();
+        final croNamesLower = croUsers.map((u) => u.name.trim().toLowerCase()).toSet();
+        croGuests = allGuests.where((g) {
+          if (croIds.contains(g.createdBy)) return true;
+          final hb = (g.handledBy ?? '').trim().toLowerCase();
+          return hb.isNotEmpty && croNamesLower.contains(hb);
+        }).toList();
+      }
+      if (croGuests.isEmpty) {
+        return (
+          success: false,
+          message: isMl ? 'CRO ഗസ്റ്റ് വിവരങ്ങളൊന്നും ലഭ്യമല്ല.' : 'No CRO guest records found to export.',
+          speakMessage: isMl ? 'CRO വിവരങ്ങൾ ലഭ്യമല്ല.' : 'No CRO records found.',
+        );
+      }
+      final bytes = await PdfService.generateCroReportPdf(
+        filterLabel: 'All Time',
+        guests: croGuests,
+        croUsers: croUsers,
+        selectedCroNames: const [],
+      );
+      await FileSaverHelper.downloadFile(
+        bytes: bytes,
+        filename: 'cro-report-$todayStr.pdf',
+        mimeType: 'application/pdf',
+      );
+      return (
+        success: true,
+        message: isMl
+            ? 'CRO റിപ്പോർട്ട് PDF ഡൗൺലോഡ് ചെയ്തു (${croGuests.length} ഗസ്റ്റുകൾ).'
+            : 'Downloaded CRO Report PDF (${croGuests.length} guests).',
+        speakMessage: isMl ? 'CRO റിപ്പോർട്ട് പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.' : 'Downloaded CRO Report PDF.',
+      );
+    }
+
+    if (pdfKind == 'performance' && isSuperAdmin) {
+      final guests = await GuestService.getAllGuestsForReports(
+        startDate: monthStartStr,
+        endDate: todayStr,
+        isSuperAdmin: true,
+      );
+      final events = await EventService.getEvents(true);
+      final allUsers = await SupabaseService.getUsers();
+      final bytes = await PdfService.generateOutreachDepartmentPdf(
+        filterLabel: DateFormat('MMMM yyyy').format(now),
+        guests: guests,
+        events: events,
+        selectedAdminNames: const [],
+        allUsers: allUsers,
+      );
+      await FileSaverHelper.downloadFile(
+        bytes: bytes,
+        filename: 'admin-performance-$todayStr.pdf',
+        mimeType: 'application/pdf',
+      );
+      return (
+        success: true,
+        message: isMl
+            ? 'അഡ്മിൻ പെർഫോമൻസ് PDF ഡൗൺലോഡ് ചെയ്തു (${guests.length} ഗസ്റ്റുകൾ).'
+            : 'Downloaded Admin Performance PDF (${guests.length} guests this month).',
+        speakMessage: isMl ? 'അഡ്മിൻ പെർഫോമൻസ് പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.' : 'Downloaded Admin Performance PDF.',
+      );
+    }
+
+    if (pdfKind == 'guest_receipt' && guestQuery != null && guestQuery.trim().isNotEmpty) {
+      final allGuests = await GuestService.getAllGuestsForReports(isSuperAdmin: isSuperAdmin);
+      final q = guestQuery.trim().toLowerCase();
+      final matches = allGuests.where((g) {
+        return g.guestName.toLowerCase().contains(q) || g.phoneNumber.toLowerCase().contains(q);
+      }).toList();
+      if (matches.isEmpty) {
+        return (
+          success: false,
+          message: isMl
+              ? '"$guestQuery" എന്ന ഗസ്റ്റിനെ കണ്ടെത്താനായില്ല.'
+              : 'No guest record found matching "$guestQuery".',
+          speakMessage: isMl ? 'ഗസ്റ്റിനെ കണ്ടെത്താനായില്ല.' : 'No matching guest found.',
+        );
+      }
+      final g = matches.first;
+      final bytes = await PdfService.generateGuestReceipt(g);
+      final safeName = g.guestName.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+      await FileSaverHelper.downloadFile(
+        bytes: bytes,
+        filename: 'guest_receipt_$safeName.pdf',
+        mimeType: 'application/pdf',
+      );
+      return (
+        success: true,
+        message: isMl
+            ? '${g.guestName} എന്ന ഗസ്റ്റിന്റെ PDF രസീത് ഡൗൺലോഡ് ചെയ്തു.'
+            : 'Downloaded PDF receipt for ${g.guestName}.',
+        speakMessage: isMl
+            ? '${g.guestName} എന്ന ഗസ്റ്റിന്റെ പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.'
+            : 'Downloaded PDF receipt for ${g.guestName}.',
+      );
+    }
+
+    if (pdfKind == 'donations') {
+      final guests = await GuestService.getAllGuestsForReports(
+        onlyDonations: true,
+        isSuperAdmin: isSuperAdmin,
+      );
+      if (guests.isEmpty) {
+        return (
+          success: false,
+          message: isMl ? 'ഡൊണേഷൻ വിവരങ്ങളൊന്നും ലഭ്യമല്ല.' : 'No donation records found to export.',
+          speakMessage: isMl ? 'ഡൊണേഷൻ വിവരങ്ങൾ ലഭ്യമല്ല.' : 'No donation records found.',
+        );
+      }
+      guests.sort((a, b) => b.donationAmount.compareTo(a.donationAmount));
+      final bytes = await PdfService.generateDonationsPdfReport(
+        reportTitle: 'Donations Report',
+        guests: guests,
+      );
+      await FileSaverHelper.downloadFile(
+        bytes: bytes,
+        filename: 'donations-report-$todayStr.pdf',
+        mimeType: 'application/pdf',
+      );
+      return (
+        success: true,
+        message: isMl
+            ? 'ഡൊണേഷൻ റിപ്പോർട്ട് PDF ഡൗൺലോഡ് ചെയ്തു (${guests.length} റെക്കോർഡുകൾ).'
+            : 'Downloaded Donations Report PDF (${guests.length} records).',
+        speakMessage: isMl ? 'ഡൊണേഷൻ പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.' : 'Downloaded Donations Report PDF.',
+      );
+    }
+
+    // Standard Guest Records PDF: today / yesterday / week / month / all
+    String? startDate;
+    String? endDate;
+    String title = 'All Guest Records Report';
+    String filePrefix = 'all-guests';
+
+    if (pdfKind == 'today') {
+      startDate = todayStr;
+      endDate = todayStr;
+      title = "Today's Guest Report ($todayStr)";
+      filePrefix = 'todays-guests';
+    } else if (pdfKind == 'yesterday') {
+      startDate = yesterdayStr;
+      endDate = yesterdayStr;
+      title = "Yesterday's Guest Report ($yesterdayStr)";
+      filePrefix = 'yesterdays-guests';
+    } else if (pdfKind == 'week') {
+      startDate = weekStartStr;
+      endDate = todayStr;
+      title = "This Week Guest Report ($weekStartStr to $todayStr)";
+      filePrefix = 'weekly-guests';
+    } else if (pdfKind == 'month') {
+      startDate = monthStartStr;
+      endDate = todayStr;
+      title = '${DateFormat('MMMM yyyy').format(now)} Guest Report';
+      filePrefix = 'monthly-guests';
+    }
+
+    final guests = await GuestService.getAllGuestsForReports(
+      startDate: startDate,
+      endDate: endDate,
+      isSuperAdmin: isSuperAdmin,
+    );
+    if (guests.isEmpty) {
+      return (
+        success: false,
+        message: isMl
+            ? 'തിരഞ്ഞെടുത്ത കാലയളവിൽ ഗസ്റ്റ് വിവരങ്ങളൊന്നുമില്ല.'
+            : 'No guest records found for $title.',
+        speakMessage: isMl ? 'ഗസ്റ്റ് വിവരങ്ങളൊന്നുമില്ല.' : 'No guest records found to download.',
+      );
+    }
+
+    final bytes = await PdfService.generateGuestRecordsPdf(
+      reportTitle: title,
+      guests: guests,
+      selectedColumns: defaultColumns,
+    );
+    await FileSaverHelper.downloadFile(
+      bytes: bytes,
+      filename: '$filePrefix-$todayStr.pdf',
+      mimeType: 'application/pdf',
+    );
+    return (
+      success: true,
+      message: isMl
+          ? '$title PDF ഡൗൺലോഡ് ചെയ്തു (${guests.length} ഗസ്റ്റുകൾ).'
+          : 'Downloaded $title PDF (${guests.length} guests).',
+      speakMessage: isMl
+          ? '${guests.length} ഗസ്റ്റുകളുടെ പിഡിഎഫ് ഡൗൺലോഡ് ചെയ്തു.'
+          : 'Downloaded PDF with ${guests.length} guest records.',
+    );
   }
 }

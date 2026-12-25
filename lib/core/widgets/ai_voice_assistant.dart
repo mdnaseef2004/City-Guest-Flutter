@@ -1,6 +1,11 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../config/constants.dart';
 import '../../providers/auth_provider.dart';
@@ -15,6 +20,7 @@ class _ChatMessage {
   final bool isUser;
   final bool isMalayalam;
   final List<AiQuickAction> actions;
+  final Uint8List? imageBytes;
 
   const _ChatMessage({
     required this.text,
@@ -22,6 +28,7 @@ class _ChatMessage {
     required this.isUser,
     this.isMalayalam = false,
     this.actions = const [],
+    this.imageBytes,
   });
 }
 
@@ -54,8 +61,8 @@ TextStyle _aiTypography(
   );
 }
 
-/// Animated 3D-extruded magenta rounded-triangle mascot icon with squinting `> <` face,
-/// floating bobbing + 3D perspective tilt, and pill ground shadow.
+/// Animated iridescent swirling AI orb icon with translucent neon light ribbons,
+/// deep emerald-black glass core, and expressive glowing white pill eyes (`||`).
 class MascotAiIcon extends StatefulWidget {
   final double size;
   final bool isAnimating;
@@ -80,7 +87,7 @@ class _MascotAiIconState extends State<MascotAiIcon> with SingleTickerProviderSt
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 4200),
+      duration: const Duration(milliseconds: 5200),
     );
     if (widget.isAnimating) {
       _controller.repeat();
@@ -114,7 +121,7 @@ class _MascotAiIconState extends State<MascotAiIcon> with SingleTickerProviderSt
           return CustomPaint(
             painter: _MascotAiPainter(
               progress: _controller.value,
-              showPlumBackdrop: widget.showPlumBackdrop,
+              showBackdrop: widget.showPlumBackdrop,
             ),
           );
         },
@@ -125,40 +132,12 @@ class _MascotAiIconState extends State<MascotAiIcon> with SingleTickerProviderSt
 
 class _MascotAiPainter extends CustomPainter {
   final double progress;
-  final bool showPlumBackdrop;
+  final bool showBackdrop;
 
   _MascotAiPainter({
     required this.progress,
-    this.showPlumBackdrop = true,
+    this.showBackdrop = true,
   });
-
-  Path _buildRoundedTrianglePath(List<Offset> pts, double cornerRadius) {
-    final path = Path();
-    for (int i = 0; i < 3; i++) {
-      final prev = pts[(i + 2) % 3];
-      final curr = pts[i];
-      final next = pts[(i + 1) % 3];
-
-      final v1 = prev - curr;
-      final v2 = next - curr;
-      final l1 = v1.distance;
-      final l2 = v2.distance;
-      final r1 = math.min(cornerRadius, l1 * 0.32);
-      final r2 = math.min(cornerRadius, l2 * 0.32);
-
-      final pStart = curr + (v1 / l1) * r1;
-      final pEnd = curr + (v2 / l2) * r2;
-
-      if (i == 0) {
-        path.moveTo(pStart.dx, pStart.dy);
-      } else {
-        path.lineTo(pStart.dx, pStart.dy);
-      }
-      path.quadraticBezierTo(curr.dx, curr.dy, pEnd.dx, pEnd.dy);
-    }
-    path.close();
-    return path;
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -166,190 +145,212 @@ class _MascotAiPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final t = progress * 2 * math.pi;
 
-    // 1. Optional plum-purple circular vignette backdrop matching the pin canvas
-    if (showPlumBackdrop) {
-      final outerShadow = Paint()
-        ..color = Colors.black.withValues(alpha: 0.28)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.14);
-      canvas.drawCircle(center.translate(0, s * 0.05), s * 0.47, outerShadow);
-
-      final bgRect = Rect.fromCircle(center: center, radius: s * 0.48);
-      final bgPaint = Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFF421541),
-            Color(0xFF8C3C87),
-            Color(0xFF4B1949),
-          ],
-          stops: [0.0, 0.52, 1.0],
-        ).createShader(bgRect);
-      canvas.drawCircle(center, s * 0.48, bgPaint);
-
-      // Subtle glossy top-edge hairline border
+    // 1. Subtle drop shadow + pure black circular badge backdrop
+    final double orbOuterR = s * 0.44;
+    if (showBackdrop) {
+      canvas.drawCircle(
+        center.translate(0, s * 0.045),
+        s * 0.45,
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.34)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.11),
+      );
       canvas.drawCircle(
         center,
-        s * 0.472,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.0, s * 0.025)
-          ..color = const Color(0xFFE879F9).withValues(alpha: 0.30),
+        s * 0.48,
+        Paint()..color = const Color(0xFF040507),
       );
     }
 
-    final floatY = math.sin(t) * (s * 0.032);
-    final tiltX = math.sin(t) * 0.16;
-    final tiltY = math.cos(t) * 0.18;
-    final tiltZ = math.sin(t + 0.5) * 0.08 - 0.12;
-
-    // 2. Floating horizontal ground shadow pill underneath mascot
-    final shadowWidth = s * (0.22 - math.sin(t) * 0.02);
-    final shadowHeight = math.max(2.2, s * 0.055);
-    final shadowCenter = Offset(center.dx, center.dy + s * 0.295);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: shadowCenter, width: shadowWidth, height: shadowHeight),
-        Radius.circular(shadowHeight / 2),
-      ),
-      Paint()
-        ..color = showPlumBackdrop
-            ? const Color(0xFF2B0B2A).withValues(alpha: 0.72)
-            : Colors.black.withValues(alpha: 0.32),
+    // 2. Soft diffused outer neon halo glow
+    final haloRect = Rect.fromCircle(center: center, radius: orbOuterR);
+    final haloSweep = SweepGradient(
+      transform: GradientRotation(t - 0.6),
+      colors: const [
+        Color(0xFFFF5A36), // Coral red-orange
+        Color(0xFFEC4899), // Hot pink
+        Color(0xFF8B5CF6), // Violet
+        Color(0xFF3B82F6), // Cobalt blue
+        Color(0xFF06B6D4), // Electric cyan
+        Color(0xFF10B981), // Emerald green
+        Color(0xFFF59E0B), // Warm amber
+        Color(0xFFFF5A36),
+      ],
     );
-
-    // 3. Transform local plane for 3D tilting downward rounded triangle
-    final triCenter = Offset(center.dx + s * 0.015, center.dy - s * 0.045 + floatY);
-    final triRadius = s * (showPlumBackdrop ? 0.245 : 0.34);
-
-    // Base downward-pointing equilateral vertices tilted playfully
-    final baseVerts = <Offset>[
-      Offset(-triRadius * 0.92, -triRadius * 0.62), // upper-left
-      Offset(triRadius * 0.96, -triRadius * 0.52),  // upper-right
-      Offset(-triRadius * 0.04, triRadius * 0.96),  // bottom tip
-    ];
-
-    List<Offset> projectVerts(Offset shift, double scaleX, double scaleY) {
-      return baseVerts.map((v) {
-        final rx = v.dx * math.cos(tiltZ) - v.dy * math.sin(tiltZ);
-        final ry = v.dx * math.sin(tiltZ) + v.dy * math.cos(tiltZ);
-        return Offset(
-          triCenter.dx + rx * scaleX + shift.dx,
-          triCenter.dy + ry * scaleY + shift.dy,
-        );
-      }).toList();
-    }
-
-    final double scaleX = 1.0 - tiltY.abs() * 0.14;
-    final double scaleY = 1.0 - tiltX.abs() * 0.10;
-    final cornerR = triRadius * 0.32;
-
-    // 4. Layered 3D extruded dark-plum wall shifted down-left
-    final depthVec = Offset(
-      -s * (0.068 + tiltY * 0.025),
-      s * (0.036 + tiltX * 0.018),
-    );
-    const int steps = 8;
-    for (int i = steps; i >= 1; i--) {
-      final frac = i / steps;
-      final backPath = _buildRoundedTrianglePath(
-        projectVerts(depthVec * frac, scaleX, scaleY),
-        cornerR,
-      );
-      canvas.drawPath(
-        backPath,
-        Paint()
-          ..color = Color.lerp(
-            const Color(0xFF4E052C),
-            const Color(0xFF17010D),
-            frac,
-          )!,
-      );
-    }
-
-    // 5. Vibrant Magenta/Fuchsia 3D Front Face
-    final frontPts = projectVerts(Offset.zero, scaleX, scaleY);
-    final frontPath = _buildRoundedTrianglePath(frontPts, cornerR);
-    final faceBounds = frontPath.getBounds();
-
-    final facePaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topRight,
-        end: Alignment.bottomLeft,
-        colors: [
-          Color(0xFFF42595),
-          Color(0xFFD6137A),
-          Color(0xFF930851),
-        ],
-        stops: [0.0, 0.55, 1.0],
-      ).createShader(faceBounds);
-    canvas.drawPath(frontPath, facePaint);
-
-    // Subtle beveled highlight on upper-right edge
-    canvas.drawPath(
-      frontPath,
+    canvas.drawCircle(
+      center,
+      s * 0.365,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(0.8, s * 0.016)
-        ..color = const Color(0xFFFF85C8).withValues(alpha: 0.45),
+        ..strokeWidth = s * 0.13
+        ..shader = haloSweep.createShader(haloRect)
+        ..color = Colors.white.withValues(alpha: 0.55)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.085),
     );
 
-    // 6. Cute Expressive `> <` Squinting Chevron Eyes + Tiny Mouth Dash
-    final faceCenter = Offset(
-      (frontPts[0].dx + frontPts[1].dx + frontPts[2].dx) / 3,
-      (frontPts[0].dy + frontPts[1].dy + frontPts[2].dy) / 3 - triRadius * 0.05,
+    // 3. Dark emerald-tinted volumetric core sphere
+    final double coreR = s * 0.315;
+    final coreRect = Rect.fromCircle(center: center, radius: coreR);
+    final Offset innerLightOffset = Offset(
+      center.dx + math.cos(t) * s * 0.03,
+      center.dy + s * 0.03 + math.sin(t) * s * 0.025,
+    );
+    canvas.drawCircle(
+      center,
+      coreR,
+      Paint()
+        ..shader = RadialGradient(
+          center: Alignment(
+            (innerLightOffset.dx - center.dx) / coreR * 0.6,
+            (innerLightOffset.dy - center.dy) / coreR * 0.6,
+          ),
+          radius: 1.05,
+          colors: const [
+            Color(0xFF0D4F40),
+            Color(0xFF052422),
+            Color(0xFF03080C),
+            Color(0xFF040507),
+          ],
+          stops: const [0.0, 0.48, 0.84, 1.0],
+        ).createShader(coreRect),
     );
 
-    Offset rotateFacePt(Offset local) {
-      final rx = (local.dx * math.cos(tiltZ) - local.dy * math.sin(tiltZ)) * scaleX;
-      final ry = (local.dx * math.sin(tiltZ) + local.dy * math.cos(tiltZ)) * scaleY;
-      return faceCenter + Offset(rx, ry);
+    // 4. Overlapping swirling iridescent luminous ribbons around perimeter
+    void drawSwirlRibbon({
+      required double angleOffset,
+      required double radiusScale,
+      required double rxStretch,
+      required double ryStretch,
+      required double strokeScale,
+      required double blurScale,
+      required List<Color> colors,
+      required List<double> stops,
+    }) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(t + angleOffset);
+
+      final r = s * radiusScale;
+      final oval = Rect.fromCenter(
+        center: Offset(s * 0.016, -s * 0.012),
+        width: r * 2 * rxStretch,
+        height: r * 2 * ryStretch,
+      );
+
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * strokeScale
+        ..strokeCap = StrokeCap.round
+        ..shader = SweepGradient(
+          colors: colors,
+          stops: stops,
+        ).createShader(oval);
+      if (blurScale > 0) {
+        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, s * blurScale);
+      }
+
+      canvas.drawOval(oval, paint);
+      canvas.restore();
     }
 
-    final strokeW = math.max(1.3, s * 0.032);
-    final faceStroke = Paint()
-      ..color = const Color(0xFF1A020F)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeW
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+    // Ribbon 1: Warm coral / amber-orange / magenta upper flare
+    drawSwirlRibbon(
+      angleOffset: -0.55,
+      radiusScale: 0.345,
+      rxStretch: 1.08,
+      ryStretch: 0.96,
+      strokeScale: 0.088,
+      blurScale: 0.036,
+      colors: const [
+        Color(0xD9FF6A2B),
+        Color(0xCCFF2E7E),
+        Color(0x337C3AED),
+        Color(0x1106B6D4),
+        Color(0x66FBBF24),
+        Color(0xD9FF6A2B),
+      ],
+      stops: const [0.0, 0.20, 0.45, 0.68, 0.86, 1.0],
+    );
 
-    final eyeDx = triRadius * 0.25;
-    final eyeY = -triRadius * 0.08;
-    final eyeH = triRadius * 0.12;
-    final eyeW = triRadius * 0.12;
+    // Ribbon 2: Cool cyan / royal blue / violet lower-left arc
+    drawSwirlRibbon(
+      angleOffset: 2.1,
+      radiusScale: 0.34,
+      rxStretch: 1.05,
+      ryStretch: 0.95,
+      strokeScale: 0.082,
+      blurScale: 0.034,
+      colors: const [
+        Color(0xCC06B6D4),
+        Color(0xCC3B82F6),
+        Color(0xB89333EA),
+        Color(0x22EC4899),
+        Color(0x8810B981),
+        Color(0xCC06B6D4),
+      ],
+      stops: const [0.0, 0.24, 0.50, 0.70, 0.88, 1.0],
+    );
 
-    // Left eye `>` pointing inward right
-    final leftEye = Path()
-      ..moveTo(rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY - eyeH)).dx,
-          rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY - eyeH)).dy)
-      ..lineTo(rotateFacePt(Offset(-eyeDx + eyeW * 0.5, eyeY)).dx,
-          rotateFacePt(Offset(-eyeDx + eyeW * 0.5, eyeY)).dy)
-      ..lineTo(rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY + eyeH)).dx,
-          rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY + eyeH)).dy);
-    canvas.drawPath(leftEye, faceStroke);
+    // Ribbon 3: Crisp luminous inner rim highlight
+    drawSwirlRibbon(
+      angleOffset: 0.45,
+      radiusScale: 0.328,
+      rxStretch: 1.01,
+      ryStretch: 0.99,
+      strokeScale: 0.034,
+      blurScale: 0.012,
+      colors: const [
+        Color(0xCCFF9E64),
+        Color(0xBBF472B6),
+        Color(0x88818CF8),
+        Color(0xCC22D3EE),
+        Color(0xAA34D399),
+        Color(0xCCFF9E64),
+      ],
+      stops: const [0.0, 0.22, 0.45, 0.68, 0.86, 1.0],
+    );
 
-    // Right eye `<` pointing inward left
-    final rightEye = Path()
-      ..moveTo(rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY - eyeH)).dx,
-          rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY - eyeH)).dy)
-      ..lineTo(rotateFacePt(Offset(eyeDx - eyeW * 0.5, eyeY)).dx,
-          rotateFacePt(Offset(eyeDx - eyeW * 0.5, eyeY)).dy)
-      ..lineTo(rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY + eyeH)).dx,
-          rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY + eyeH)).dy);
-    canvas.drawPath(rightEye, faceStroke);
+    // 5. Minimalist expressive white pill eyes (`||`) gliding gently inside the core
+    final double gazeX = math.sin(t) * s * 0.035;
+    final double gazeY = math.sin(t * 2) * s * 0.014;
+    // Brief smooth blink at ~88% of loop
+    double blinkFactor = 1.0;
+    if (progress > 0.86 && progress < 0.93) {
+      final b = (progress - 0.86) / 0.07;
+      blinkFactor = 1.0 - math.sin(b * math.pi) * 0.78;
+    }
 
-    // Tiny centered dash mouth
-    final mouthY = triRadius * 0.15;
-    final mouthHalfW = triRadius * 0.10;
-    final m1 = rotateFacePt(Offset(-mouthHalfW, mouthY));
-    final m2 = rotateFacePt(Offset(mouthHalfW, mouthY));
-    canvas.drawLine(m1, m2, faceStroke);
+    final eyeW = math.max(1.8, s * 0.056);
+    final eyeH = math.max(2.2, s * 0.132 * blinkFactor);
+    final eyeGap = s * 0.088;
+    final eyeRadius = Radius.circular(eyeW / 2);
+
+    final leftCenter = Offset(center.dx + gazeX - eyeGap, center.dy + gazeY);
+    final rightCenter = Offset(center.dx + gazeX + eyeGap, center.dy + gazeY);
+
+    final leftEyeRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: leftCenter, width: eyeW, height: eyeH),
+      eyeRadius,
+    );
+    final rightEyeRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: rightCenter, width: eyeW, height: eyeH),
+      eyeRadius,
+    );
+
+    final eyeGlow = Paint()
+      ..color = const Color(0xFFBAE6FD).withValues(alpha: 0.75)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.032);
+    canvas.drawRRect(leftEyeRect, eyeGlow);
+    canvas.drawRRect(rightEyeRect, eyeGlow);
+
+    final eyeFill = Paint()..color = Colors.white;
+    canvas.drawRRect(leftEyeRect, eyeFill);
+    canvas.drawRRect(rightEyeRect, eyeFill);
   }
 
   @override
   bool shouldRepaint(covariant _MascotAiPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.showPlumBackdrop != showPlumBackdrop;
+      oldDelegate.progress != progress || oldDelegate.showBackdrop != showBackdrop;
 }
 
 class AiVoiceFloatingButton extends StatelessWidget {
@@ -410,6 +411,8 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
   final ScrollController _scrollController = ScrollController();
 
   final List<_ChatMessage> _messages = [];
+  List<AiHistoryItem> _recentHistory = [];
+  bool _showHistoryPanel = true;
   VoiceGuestDraft? _activeDraft;
   String? _awaitingSlot;
   bool _isThinking = false;
@@ -433,6 +436,80 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
         isMalayalam: isMl,
       ),
     );
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final userId = Provider.of<AuthProvider>(context, listen: false).profile?.id;
+    final items = await CityGuestAiService.loadRecentHistory(userId);
+    if (!mounted) return;
+    setState(() {
+      _recentHistory = items;
+    });
+  }
+
+  Future<void> _recordHistory({
+    required String query,
+    required String replyText,
+    required bool isMalayalam,
+    String kind = 'chat',
+  }) async {
+    if (!mounted) return;
+    final userId = Provider.of<AuthProvider>(context, listen: false).profile?.id;
+    final updated = await CityGuestAiService.saveHistoryEntry(
+      userId: userId,
+      item: AiHistoryItem(
+        query: query,
+        replyText: replyText,
+        isMalayalam: isMalayalam,
+        timestamp: DateTime.now(),
+        kind: kind,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _recentHistory = updated;
+    });
+  }
+
+  Future<void> _openHistoryItem(AiHistoryItem item) async {
+    if (item.kind == 'photo') {
+      final draft = CityGuestAiService.extractGuestFromOcrText(
+        item.replyText,
+        isCro: Provider.of<AuthProvider>(context, listen: false).isCro,
+      );
+      setState(() {
+        _showHistoryPanel = false;
+        _messages.add(
+          _ChatMessage(
+            text: item.query,
+            isUser: true,
+            isMalayalam: item.isMalayalam,
+          ),
+        );
+        _messages.add(
+          _ChatMessage(
+            text: item.replyText,
+            isUser: false,
+            isMalayalam: item.isMalayalam,
+            actions: draft.hasAnyField
+                ? [
+                    AiQuickAction(
+                      label: item.isMalayalam ? 'ആഡ് ഗസ്റ്റ് ഫോം തുറക്കുക' : 'Open Pre-filled Add Guest',
+                      type: AiActionType.openAddGuestPrefill,
+                      draft: draft,
+                    ),
+                  ]
+                : const [],
+          ),
+        );
+      });
+      _scrollToBottom();
+      return;
+    }
+
+    setState(() => _showHistoryPanel = false);
+    await _sendQuery(item.query);
   }
 
   @override
@@ -501,6 +578,14 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
       });
       _scrollToBottom();
 
+      final bool isPdfReply = reply.actions.any((a) => a.type == AiActionType.downloadPdf);
+      await _recordHistory(
+        query: clean,
+        replyText: reply.text,
+        isMalayalam: reply.isMalayalam,
+        kind: isPdfReply ? 'pdf' : 'chat',
+      );
+
       if (_autoSpeak) {
         await _voice.speak(reply.speakText, forceMalayalam: reply.isMalayalam);
       }
@@ -517,6 +602,212 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
       });
       _scrollToBottom();
     }
+  }
+
+  Future<void> _pickAndScanPhoto() async {
+    if (_isThinking) return;
+    _voice.unlockAudio();
+
+    ImageSource? source = ImageSource.gallery;
+    final bool isMobilePlatform = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    if (isMobilePlatform) {
+      final isMl = _voice.isMalayalamMode;
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: Text(isMl ? 'ക്യാമറയിൽ ഫോട്ടോ എടുക്കുക' : 'Take Photo with Camera'),
+                onTap: () => Navigator.pop(sheetCtx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: Text(isMl ? 'ഗാലറിയിൽ നിന്ന് തിരഞ്ഞെടുക്കുക' : 'Choose from Gallery'),
+                onTap: () => Navigator.pop(sheetCtx, ImageSource.gallery),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+      if (source == null || !mounted) return;
+    }
+
+    Uint8List? pickedBytes;
+    String mimeType = 'image/jpeg';
+
+    try {
+      final picker = ImagePicker();
+      final xFile = await picker.pickImage(
+        source: source,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        imageQuality: 92,
+      );
+      if (xFile != null) {
+        pickedBytes = await xFile.readAsBytes();
+        final lowerName = xFile.name.toLowerCase();
+        if (lowerName.endsWith('.png')) mimeType = 'image/png';
+      }
+    } catch (_) {}
+
+    if (pickedBytes == null) {
+      try {
+        final res = await FilePicker.platform.pickFiles(
+          type: FileType.image,
+          withData: true,
+        );
+        if (res != null && res.files.isNotEmpty) {
+          final file = res.files.first;
+          pickedBytes = file.bytes ??
+              (file.path != null ? await XFile(file.path!).readAsBytes() : null);
+          if ((file.extension?.toLowerCase() ?? '') == 'png') {
+            mimeType = 'image/png';
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          AppUtils.showSnackBar(context, 'Unable to pick image: $e', isError: true);
+        }
+        return;
+      }
+    }
+
+    if (pickedBytes == null || !mounted) return;
+
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final isMl = _voice.isMalayalamMode;
+
+    setState(() {
+      _messages.add(
+        _ChatMessage(
+          text: isMl ? 'ഗസ്റ്റ് വിവരങ്ങളുള്ള ഫോട്ടോ സ്കാൻ ചെയ്യുന്നു...' : 'Scanning guest details from photo...',
+          isUser: true,
+          isMalayalam: isMl,
+          imageBytes: pickedBytes,
+        ),
+      );
+      _isThinking = true;
+    });
+    _scrollToBottom();
+
+    try {
+      final reply = await CityGuestAiService.processPhotoOcr(
+        imageBytes: pickedBytes,
+        mimeType: mimeType,
+        isCro: auth.isCro,
+        preferMalayalam: isMl,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeDraft = reply.updatedDraft;
+        _awaitingSlot = reply.awaitingSlot;
+        _messages.add(
+          _ChatMessage(
+            text: reply.text,
+            speakText: reply.speakText,
+            isUser: false,
+            isMalayalam: reply.isMalayalam,
+            actions: reply.actions,
+          ),
+        );
+        _isThinking = false;
+      });
+      _scrollToBottom();
+
+      final scanLabel = reply.updatedDraft?.guestName != null
+          ? 'Photo Scan: ${reply.updatedDraft!.guestName}'
+          : (isMl ? 'ഫോട്ടോ സ്കാൻ' : 'Photo Scan');
+      await _recordHistory(
+        query: scanLabel,
+        replyText: reply.text,
+        isMalayalam: reply.isMalayalam,
+        kind: 'photo',
+      );
+
+      if (_autoSpeak) {
+        await _voice.speak(reply.speakText, forceMalayalam: reply.isMalayalam);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isThinking = false;
+        _messages.add(
+          _ChatMessage(
+            text: 'Photo scan error: $e',
+            isUser: false,
+            isMalayalam: isMl,
+          ),
+        );
+      });
+      _scrollToBottom();
+    }
+  }
+
+  Future<void> _handleActionTap(AiQuickAction act) async {
+    _voice.unlockAudio();
+    if (act.type == AiActionType.scanPhoto) {
+      await _pickAndScanPhoto();
+      return;
+    }
+    if (act.type == AiActionType.downloadPdf && act.pdfKind != null) {
+      if (_isThinking) return;
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final isMl = _voice.isMalayalamMode;
+      setState(() => _isThinking = true);
+      _scrollToBottom();
+      try {
+        final res = await CityGuestAiService.executePdfDownloadAction(
+          pdfKind: act.pdfKind!,
+          guestQuery: act.pdfGuestQuery,
+          isSuperAdmin: auth.isSuperAdmin,
+          isCro: auth.isCro,
+          isMl: isMl,
+        );
+        if (!mounted) return;
+        setState(() {
+          _isThinking = false;
+          _messages.add(
+            _ChatMessage(
+              text: res.message,
+              speakText: res.speakMessage,
+              isUser: false,
+              isMalayalam: isMl,
+            ),
+          );
+        });
+        _scrollToBottom();
+        await _recordHistory(
+          query: act.label,
+          replyText: res.message,
+          isMalayalam: isMl,
+          kind: 'pdf',
+        );
+        if (_autoSpeak) {
+          await _voice.speak(res.speakMessage, forceMalayalam: isMl);
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isThinking = false;
+          _messages.add(_ChatMessage(text: 'PDF export failed: $e', isUser: false));
+        });
+        _scrollToBottom();
+      }
+      return;
+    }
+
+    Navigator.pop(context);
+    widget.onExecuteAction(act);
   }
 
   Future<void> _toggleMic() async {
@@ -595,19 +886,58 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
     final muted = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF6B7280);
     final bool isMl = _voice.isMalayalamMode;
 
-    final quickPrompts = isMl
-        ? const [
-            'ഇന്നത്തെ ഗസ്റ്റുകൾ എത്ര?',
-            'ഈ മാസത്തെ ഡൊണേഷൻ എത്ര?',
-            'പുതിയ ഗസ്റ്റിനെ ചേർക്കുക',
-            'പ്രധാന സ്ഥലങ്ങൾ',
-          ]
-        : const [
-            "How many guests today?",
-            "This month's donations?",
-            "Add guest",
-            "Show top places",
-          ];
+    final auth = Provider.of<AuthProvider>(context);
+    final roleBadge = auth.profile?.shortRoleLabel ?? 'Admin';
+
+    final quickPrompts = auth.isCro
+        ? (isMl
+            ? const [
+                'ഇന്നത്തെ ഗസ്റ്റുകൾ എത്ര?',
+                'ഇന്നത്തെ ഗസ്റ്റ് PDF ഡൗൺലോഡ്',
+                'CRO റിപ്പോർട്ട് PDF ഡൗൺലോഡ്',
+                'പുതിയ ഗസ്റ്റിനെ ചേർക്കുക',
+                'പ്രധാന സ്ഥലങ്ങൾ',
+              ]
+            : const [
+                "How many guests today?",
+                "Download today's guests PDF",
+                "Download CRO report PDF",
+                "Add guest",
+                "Show top places",
+              ])
+        : auth.isSuperAdmin
+            ? (isMl
+                ? const [
+                    'ഇന്നത്തെ ഗസ്റ്റുകൾ എത്ര?',
+                    'ഇന്നത്തെ ഗസ്റ്റ് PDF ഡൗൺലോഡ്',
+                    'അഡ്മിൻ പെർഫോമൻസ് PDF',
+                    'CRO റിപ്പോർട്ട് PDF',
+                    'ഈ മാസത്തെ ഡൊണേഷൻ എത്ര?',
+                    'പുതിയ ഗസ്റ്റിനെ ചേർക്കുക',
+                  ]
+                : const [
+                    "How many guests today?",
+                    "Download today's guests PDF",
+                    "Download admin performance PDF",
+                    "Download CRO report PDF",
+                    "Download donations PDF",
+                    "Add guest",
+                  ])
+            : (isMl
+                ? const [
+                    'ഇന്നത്തെ ഗസ്റ്റുകൾ എത്ര?',
+                    'ഇന്നത്തെ ഗസ്റ്റ് PDF ഡൗൺലോഡ്',
+                    'ഈ മാസത്തെ ഡൊണേഷൻ എത്ര?',
+                    'പുതിയ ഗസ്റ്റിനെ ചേർക്കുക',
+                    'പ്രധാന സ്ഥലങ്ങൾ',
+                  ]
+                : const [
+                    "How many guests today?",
+                    "Download today's guests PDF",
+                    "Download donations PDF",
+                    "Add guest",
+                    "Show top places",
+                  ]);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -663,10 +993,10 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                             const SizedBox(height: 2),
                             Text(
                               isMl
-                                  ? 'മലയാളം • English Voice Concierge'
-                                  : 'Malayalam & English Voice Concierge',
+                                  ? 'മലയാളം • English • $roleBadge'
+                                  : 'Malayalam & English • $roleBadge',
                               style: _aiTypography(
-                                isMl ? 'മലയാളം • English Voice Concierge' : 'Malayalam & English Voice Concierge',
+                                isMl ? 'മലയാളം • English • $roleBadge' : 'Malayalam & English • $roleBadge',
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: Colors.white.withValues(alpha: 0.68),
@@ -705,7 +1035,20 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        tooltip: isMl ? 'അവസാന 5 ഹിസ്റ്ററി' : 'Recent 5 History',
+                        icon: Icon(
+                          Icons.history_rounded,
+                          color: _showHistoryPanel && _recentHistory.isNotEmpty
+                              ? const Color(0xFF34D399)
+                              : Colors.white70,
+                          size: 20,
+                        ),
+                        onPressed: () {
+                          setState(() => _showHistoryPanel = !_showHistoryPanel);
+                        },
+                      ),
                       IconButton(
                         tooltip: _autoSpeak ? 'Auto Voice On' : 'Muted',
                         icon: Icon(
@@ -729,7 +1072,7 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
               ),
             ),
 
-            // Quick Prompt Suggestion Chips
+            // Quick Options Strip (Scan Photo + Role-Scoped Prompt Chips)
             Container(
               height: 50,
               decoration: BoxDecoration(
@@ -739,11 +1082,45 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                itemCount: quickPrompts.length,
+                itemCount: quickPrompts.length + 1,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (ctx, i) {
+                  if (i == 0) {
+                    final scanLbl = isMl ? 'ഫോട്ടോ സ്കാൻ' : 'Scan Photo';
+                    return InkWell(
+                      onTap: _isThinking ? null : _pickAndScanPhoto,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.accent, width: 1.1),
+                        ),
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.document_scanner_rounded, size: 14, color: AppColors.accent),
+                            const SizedBox(width: 6),
+                            Text(
+                              scanLbl,
+                              style: _aiTypography(
+                                scanLbl,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.accent,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  final prompt = quickPrompts[i - 1];
                   return InkWell(
-                    onTap: () => _sendQuery(quickPrompts[i]),
+                    onTap: () => _sendQuery(prompt),
                     borderRadius: BorderRadius.circular(999),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
@@ -759,9 +1136,9 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                           const Icon(Icons.auto_awesome_rounded, size: 13, color: AppColors.accent),
                           const SizedBox(width: 6),
                           Text(
-                            quickPrompts[i],
+                            prompt,
                             style: _aiTypography(
-                              quickPrompts[i],
+                              prompt,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: ink,
@@ -775,6 +1152,123 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                 },
               ),
             ),
+
+            // Recent 5 History Panel (collapsible via History button in header)
+            if (_showHistoryPanel && _recentHistory.isNotEmpty)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.history_rounded, size: 15, color: AppColors.accent),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            isMl
+                                ? 'അവസാന 5 ഹിസ്റ്ററി (${_recentHistory.length})'
+                                : 'Recent History (${_recentHistory.length}/5)',
+                            style: _aiTypography(
+                              isMl ? 'അവസാന 5 ഹിസ്റ്ററി' : 'Recent History',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: ink,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () async {
+                            final userId = Provider.of<AuthProvider>(context, listen: false).profile?.id;
+                            await CityGuestAiService.clearHistory(userId);
+                            if (mounted) {
+                              setState(() => _recentHistory = []);
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            child: Text(
+                              isMl ? 'ക്ലിയർ' : 'Clear',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: muted),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () => setState(() => _showHistoryPanel = false),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(Icons.keyboard_arrow_up_rounded, size: 17, color: muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 165),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: _recentHistory.length,
+                        separatorBuilder: (_, __) => Divider(height: 6, color: borderCol.withValues(alpha: 0.6)),
+                        itemBuilder: (ctx, i) {
+                          final item = _recentHistory[i];
+                          final IconData iconData = item.kind == 'photo'
+                              ? Icons.document_scanner_outlined
+                              : (item.kind == 'pdf' ? Icons.picture_as_pdf_rounded : Icons.chat_bubble_outline_rounded);
+                          final Color iconColor = item.kind == 'pdf'
+                              ? const Color(0xFFDC2626)
+                              : (item.kind == 'photo' ? const Color(0xFF2563EB) : AppColors.accent);
+                          final timeLabel = DateFormat('dd MMM, hh:mm a').format(item.timestamp.toLocal());
+
+                          return InkWell(
+                            onTap: () => _openHistoryItem(item),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                              child: Row(
+                                children: [
+                                  Icon(iconData, size: 15, color: iconColor),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      item.query,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: _aiTypography(
+                                        item.query,
+                                        fontSize: 12.2,
+                                        fontWeight: FontWeight.w600,
+                                        color: ink,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    timeLabel,
+                                    style: TextStyle(fontSize: 10, color: muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
             // Chat Messages Stream
             Expanded(
@@ -825,14 +1319,30 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                             ),
                           ],
                         ),
-                        child: Text(
-                          msg.text,
-                          style: _aiTypography(
-                            msg.text,
-                            fontSize: 13.8,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? const Color(0xFF09090B) : Colors.white,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (msg.imageBytes != null) ...[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxHeight: 160, maxWidth: 220),
+                                  child: Image.memory(msg.imageBytes!, fit: BoxFit.cover),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            Text(
+                              msg.text,
+                              style: _aiTypography(
+                                msg.text,
+                                fontSize: 13.8,
+                                fontWeight: FontWeight.w500,
+                                color: isDark ? const Color(0xFF09090B) : Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -925,23 +1435,33 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                                     spacing: 6,
                                     runSpacing: 6,
                                     children: msg.actions.map((act) {
+                                      final bool isPdf = act.type == AiActionType.downloadPdf;
+                                      final bool isScan = act.type == AiActionType.scanPhoto;
                                       return InkWell(
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          widget.onExecuteAction(act);
-                                        },
+                                        onTap: () => _handleActionTap(act),
                                         borderRadius: BorderRadius.circular(999),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                                           decoration: BoxDecoration(
-                                            gradient: const LinearGradient(
-                                              colors: [Color(0xFF10B981), Color(0xFF059669)],
+                                            gradient: LinearGradient(
+                                              colors: isPdf
+                                                  ? [const Color(0xFFDC2626), const Color(0xFFB91C1C)]
+                                                  : (isScan
+                                                      ? [const Color(0xFF2563EB), const Color(0xFF1D4ED8)]
+                                                      : [const Color(0xFF10B981), const Color(0xFF059669)]),
                                             ),
                                             borderRadius: BorderRadius.circular(999),
                                           ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              if (isPdf) ...[
+                                                const Icon(Icons.picture_as_pdf_rounded, size: 13, color: Colors.white),
+                                                const SizedBox(width: 5),
+                                              ] else if (isScan) ...[
+                                                const Icon(Icons.document_scanner_rounded, size: 13, color: Colors.white),
+                                                const SizedBox(width: 5),
+                                              ],
                                               Text(
                                                 act.label,
                                                 style: _aiTypography(
@@ -953,7 +1473,13 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                                                 ),
                                               ),
                                               const SizedBox(width: 4),
-                                              const Icon(Icons.arrow_forward_rounded, size: 13, color: Colors.white),
+                                              Icon(
+                                                isPdf
+                                                    ? Icons.download_rounded
+                                                    : (isScan ? Icons.camera_alt_rounded : Icons.arrow_forward_rounded),
+                                                size: 13,
+                                                color: Colors.white,
+                                              ),
                                             ],
                                           ),
                                         ),
@@ -1087,7 +1613,29 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: isMl ? 'ഫോട്ടോ സ്കാൻ ചെയ്യുക (പേര്, നമ്പർ, സ്ഥലം)' : 'Scan Guest Photo (Name, Phone, Place)',
+                      child: InkWell(
+                        onTap: _isThinking ? null : _pickAndScanPhoto,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: softBg,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: borderCol),
+                          ),
+                          child: Icon(
+                            Icons.document_scanner_outlined,
+                            size: 20,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: _textController,

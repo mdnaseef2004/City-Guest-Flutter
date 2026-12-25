@@ -56,6 +56,7 @@ class _AddGuestViewState extends State<AddGuestView> {
   String? _selectedCountry;
   String? _selectedDonationTo;
   String? _selectedOccupation;
+  String? _selectedHandledByUserId;
   bool _isInternational = false;
   Uint8List? _guestPhotoBytes;
   String _guestPhotoExt = 'jpg';
@@ -69,13 +70,27 @@ class _AddGuestViewState extends State<AddGuestView> {
     super.initState();
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     if (authProvider.profile != null) {
+      _selectedHandledByUserId = authProvider.profile!.id;
       _handledByController.text = authProvider.profile!.name;
     }
     final draft = widget.initialDraft;
     if (draft != null) {
       if (draft.guestName?.isNotEmpty == true) _guestNameController.text = draft.guestName!;
       if (draft.phoneNumber?.isNotEmpty == true) _phoneController.text = draft.phoneNumber!;
-      if (draft.place?.isNotEmpty == true) _placeController.text = draft.place!;
+      if (draft.place?.isNotEmpty == true) {
+        _placeController.text = draft.place!;
+        final placeLower = draft.place!.toLowerCase();
+        for (final entry in AppConstants.districtsByState.entries) {
+          for (final dist in entry.value) {
+            if (placeLower.contains(dist.toLowerCase())) {
+              _selectedState = entry.key;
+              _districtController.text = dist;
+              break;
+            }
+          }
+          if (_selectedState != null) break;
+        }
+      }
       if (draft.purpose?.isNotEmpty == true) _purposeController.text = draft.purpose!;
       if (draft.donationAmount != null && draft.donationAmount! > 0) {
         _donationController.text = draft.donationAmount!.toStringAsFixed(0);
@@ -87,10 +102,18 @@ class _AddGuestViewState extends State<AddGuestView> {
     if (authProvider.isSuperAdmin) {
       SupabaseService.getUsers().then((users) {
         if (mounted) {
-          final sorted = List<Profile>.from(users);
+          final activeUsers = users.where((u) => u.isActive).toList();
+          final sorted = List<Profile>.from(activeUsers.isNotEmpty ? activeUsers : users);
           if (widget.isCroMode) {
             sorted.sort((a, b) {
               if (a.isCro != b.isCro) return a.isCro ? -1 : 1;
+              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            });
+          } else {
+            int roleOrder(Profile p) => p.isSuperAdmin ? 0 : (p.isSubAdmin ? 1 : 2);
+            sorted.sort((a, b) {
+              final rCmp = roleOrder(a).compareTo(roleOrder(b));
+              if (rCmp != 0) return rCmp;
               return a.name.toLowerCase().compareTo(b.name.toLowerCase());
             });
           }
@@ -99,8 +122,12 @@ class _AddGuestViewState extends State<AddGuestView> {
             if (widget.isCroMode) {
               final firstCro = sorted.where((u) => u.isCro).toList();
               if (firstCro.isNotEmpty) {
+                _selectedHandledByUserId = firstCro.first.id;
                 _handledByController.text = firstCro.first.name;
               }
+            } else if (_selectedHandledByUserId == null && authProvider.profile != null) {
+              _selectedHandledByUserId = authProvider.profile!.id;
+              _handledByController.text = authProvider.profile!.name;
             }
           });
         }
@@ -247,8 +274,26 @@ class _AddGuestViewState extends State<AddGuestView> {
     setState(() => _isSaving = true);
 
     try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      String? targetHandledById;
+      if (authProvider.isSuperAdmin && _allAdminUsers.isNotEmpty) {
+        if (_selectedHandledByUserId != null &&
+            _allAdminUsers.any((u) => u.id == _selectedHandledByUserId)) {
+          targetHandledById = _selectedHandledByUserId;
+        } else {
+          final nameLower = _handledByController.text.trim().toLowerCase();
+          final matched = _allAdminUsers.where((u) => u.name.trim().toLowerCase() == nameLower).toList();
+          if (matched.isNotEmpty) {
+            targetHandledById = matched.first.id;
+          }
+        }
+      }
+
       // Check duplicate guest
-      final isDuplicate = await GuestService.checkDuplicateGuest(_guestNameController.text.trim());
+      final isDuplicate = await GuestService.checkDuplicateGuest(
+        _guestNameController.text.trim(),
+        targetUserId: targetHandledById,
+      );
       if (isDuplicate && mounted) {
         final proceed = await showDialog<bool>(
           context: context,
@@ -309,7 +354,6 @@ class _AddGuestViewState extends State<AddGuestView> {
           ? (_customOccupationController.text.trim().isNotEmpty ? _customOccupationController.text.trim() : 'Others')
           : (_selectedOccupation ?? _occupationController.text.trim());
 
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final effectiveCroMode = widget.isCroMode || authProvider.isCro;
 
       await GuestService.addGuest(
@@ -329,6 +373,7 @@ class _AddGuestViewState extends State<AddGuestView> {
         createdAtDate: _createdAtDateController.text.trim().isNotEmpty ? '${_createdAtDateController.text.trim()}T00:00:00.000Z' : null,
         pickedFrom: _pickedFromController.text.trim(),
         handledBy: _handledByController.text.trim(),
+        createdByUserId: targetHandledById,
         remarks: _remarksController.text.trim(),
         visitedPlaces: places,
       );
@@ -345,11 +390,12 @@ class _AddGuestViewState extends State<AddGuestView> {
           icon: Icons.person_add_alt_1_rounded,
         );
 
-        // Store notification for Super Admins in Notification Centre
+        // Store notification for Super Admins & selected Handled By admin in Notification Centre
         NotificationService.notifyGuestAdded(
           adminName: currentAdminName,
           guestName: savedName,
           place: placeStr,
+          handledByUserId: targetHandledById,
         );
 
         _resetForm();
@@ -382,6 +428,7 @@ class _AddGuestViewState extends State<AddGuestView> {
     _customDonationToController.clear();
     _pickedFromController.clear();
     _remarksController.clear();
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     setState(() {
       _selectedState = null;
       _selectedCountry = null;
@@ -391,6 +438,16 @@ class _AddGuestViewState extends State<AddGuestView> {
       _guestPhotoBytes = null;
       _guestPhotoExt = 'jpg';
       _visitedPlaces.clear();
+      if (widget.isCroMode) {
+        final firstCro = _allAdminUsers.where((u) => u.isCro).toList();
+        if (firstCro.isNotEmpty) {
+          _selectedHandledByUserId = firstCro.first.id;
+          _handledByController.text = firstCro.first.name;
+        }
+      } else if (authProvider.profile != null) {
+        _selectedHandledByUserId = authProvider.profile!.id;
+        _handledByController.text = authProvider.profile!.name;
+      }
     });
   }
 
@@ -748,26 +805,30 @@ class _AddGuestViewState extends State<AddGuestView> {
                       ),
               ),
 
-              // Handled By Field — Dropdown for Super Admin to select admin name, text field for Sub Admin
+              // Handled By Field — Dropdown for Super Admin to select admin (Sub Admin / Super Admin / CRO), text field for Sub Admin
               if (isSuperAdmin && _allAdminUsers.isNotEmpty) ...[
                 DropdownButtonFormField<String>(
                   isExpanded: true,
-                  value: _allAdminUsers.any((u) => u.name == _handledByController.text) ? _handledByController.text : null,
+                  value: _allAdminUsers.any((u) => u.id == _selectedHandledByUserId) ? _selectedHandledByUserId : null,
                   decoration: const InputDecoration(
                     labelText: 'Handled By *',
                     prefixIcon: Icon(Icons.badge_outlined),
                   ),
                   items: _allAdminUsers.map((u) {
                     return DropdownMenuItem<String>(
-                      value: u.name,
+                      value: u.id,
                       child: Text('${u.name} (${u.shortRoleLabel})', overflow: TextOverflow.ellipsis),
                     );
                   }).toList(),
                   onChanged: (val) {
                     if (val != null) {
-                      setState(() {
-                        _handledByController.text = val;
-                      });
+                      final matched = _allAdminUsers.where((u) => u.id == val).toList();
+                      if (matched.isNotEmpty) {
+                        setState(() {
+                          _selectedHandledByUserId = matched.first.id;
+                          _handledByController.text = matched.first.name;
+                        });
+                      }
                     }
                   },
                   validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,

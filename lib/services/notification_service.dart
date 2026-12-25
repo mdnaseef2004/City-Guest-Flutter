@@ -215,11 +215,12 @@ class NotificationService {
     } catch (_) {}
   }
 
-  // Notify Super Admins when a Sub Admin or Admin adds a guest
+  // Notify Super Admins (and any admin selected in Handled By) when a guest is added
   static Future<void> notifyGuestAdded({
     required String adminName,
     required String guestName,
     required String place,
+    String? handledByUserId,
   }) async {
     final currentUserId = SupabaseService.currentUser?.id;
     final message = '$adminName has added a new guest: $guestName from $place.';
@@ -229,13 +230,20 @@ class NotificationService {
       // Fetch all profile IDs for super admins
       final profiles = await SupabaseService.client
           .from('profiles')
-          .select('id, email');
+          .select('id, email, role');
 
+      final Set<String> notifiedIds = {};
       for (final p in (profiles as List)) {
         final id = p['id']?.toString();
         final email = p['email']?.toString().toLowerCase().trim() ?? '';
+        final role = p['role']?.toString() ?? '';
 
-        if (id != null && (superAdminEmails.contains(email) || id == currentUserId)) {
+        if (id != null &&
+            !notifiedIds.contains(id) &&
+            (superAdminEmails.contains(email) ||
+                role == 'super_admin' ||
+                id == currentUserId)) {
+          notifiedIds.add(id);
           await saveNotification(
             userId: id,
             title: title,
@@ -243,6 +251,18 @@ class NotificationService {
             type: 'info',
           );
         }
+      }
+
+      if (handledByUserId != null &&
+          handledByUserId.trim().isNotEmpty &&
+          handledByUserId != currentUserId &&
+          !notifiedIds.contains(handledByUserId)) {
+        await saveNotification(
+          userId: handledByUserId,
+          title: 'Guest Assigned to You',
+          message: '$adminName added a guest ($guestName from $place) handled by you.',
+          type: 'info',
+        );
       }
     } catch (_) {}
   }
