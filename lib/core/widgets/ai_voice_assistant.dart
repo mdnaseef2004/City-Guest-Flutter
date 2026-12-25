@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -53,6 +54,304 @@ TextStyle _aiTypography(
   );
 }
 
+/// Animated 3D-extruded magenta rounded-triangle mascot icon with squinting `> <` face,
+/// floating bobbing + 3D perspective tilt, and pill ground shadow.
+class MascotAiIcon extends StatefulWidget {
+  final double size;
+  final bool isAnimating;
+  final bool showPlumBackdrop;
+
+  const MascotAiIcon({
+    super.key,
+    this.size = 58,
+    this.isAnimating = true,
+    this.showPlumBackdrop = true,
+  });
+
+  @override
+  State<MascotAiIcon> createState() => _MascotAiIconState();
+}
+
+class _MascotAiIconState extends State<MascotAiIcon> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4200),
+    );
+    if (widget.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MascotAiIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isAnimating && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.isAnimating && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return CustomPaint(
+            painter: _MascotAiPainter(
+              progress: _controller.value,
+              showPlumBackdrop: widget.showPlumBackdrop,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MascotAiPainter extends CustomPainter {
+  final double progress;
+  final bool showPlumBackdrop;
+
+  _MascotAiPainter({
+    required this.progress,
+    this.showPlumBackdrop = true,
+  });
+
+  Path _buildRoundedTrianglePath(List<Offset> pts, double cornerRadius) {
+    final path = Path();
+    for (int i = 0; i < 3; i++) {
+      final prev = pts[(i + 2) % 3];
+      final curr = pts[i];
+      final next = pts[(i + 1) % 3];
+
+      final v1 = prev - curr;
+      final v2 = next - curr;
+      final l1 = v1.distance;
+      final l2 = v2.distance;
+      final r1 = math.min(cornerRadius, l1 * 0.32);
+      final r2 = math.min(cornerRadius, l2 * 0.32);
+
+      final pStart = curr + (v1 / l1) * r1;
+      final pEnd = curr + (v2 / l2) * r2;
+
+      if (i == 0) {
+        path.moveTo(pStart.dx, pStart.dy);
+      } else {
+        path.lineTo(pStart.dx, pStart.dy);
+      }
+      path.quadraticBezierTo(curr.dx, curr.dy, pEnd.dx, pEnd.dy);
+    }
+    path.close();
+    return path;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height);
+    final center = Offset(size.width / 2, size.height / 2);
+    final t = progress * 2 * math.pi;
+
+    // 1. Optional plum-purple circular vignette backdrop matching the pin canvas
+    if (showPlumBackdrop) {
+      final outerShadow = Paint()
+        ..color = Colors.black.withValues(alpha: 0.28)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.14);
+      canvas.drawCircle(center.translate(0, s * 0.05), s * 0.47, outerShadow);
+
+      final bgRect = Rect.fromCircle(center: center, radius: s * 0.48);
+      final bgPaint = Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF421541),
+            Color(0xFF8C3C87),
+            Color(0xFF4B1949),
+          ],
+          stops: [0.0, 0.52, 1.0],
+        ).createShader(bgRect);
+      canvas.drawCircle(center, s * 0.48, bgPaint);
+
+      // Subtle glossy top-edge hairline border
+      canvas.drawCircle(
+        center,
+        s * 0.472,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.0, s * 0.025)
+          ..color = const Color(0xFFE879F9).withValues(alpha: 0.30),
+      );
+    }
+
+    final floatY = math.sin(t) * (s * 0.032);
+    final tiltX = math.sin(t) * 0.16;
+    final tiltY = math.cos(t) * 0.18;
+    final tiltZ = math.sin(t + 0.5) * 0.08 - 0.12;
+
+    // 2. Floating horizontal ground shadow pill underneath mascot
+    final shadowWidth = s * (0.22 - math.sin(t) * 0.02);
+    final shadowHeight = math.max(2.2, s * 0.055);
+    final shadowCenter = Offset(center.dx, center.dy + s * 0.295);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: shadowCenter, width: shadowWidth, height: shadowHeight),
+        Radius.circular(shadowHeight / 2),
+      ),
+      Paint()
+        ..color = showPlumBackdrop
+            ? const Color(0xFF2B0B2A).withValues(alpha: 0.72)
+            : Colors.black.withValues(alpha: 0.32),
+    );
+
+    // 3. Transform local plane for 3D tilting downward rounded triangle
+    final triCenter = Offset(center.dx + s * 0.015, center.dy - s * 0.045 + floatY);
+    final triRadius = s * (showPlumBackdrop ? 0.245 : 0.34);
+
+    // Base downward-pointing equilateral vertices tilted playfully
+    final baseVerts = <Offset>[
+      Offset(-triRadius * 0.92, -triRadius * 0.62), // upper-left
+      Offset(triRadius * 0.96, -triRadius * 0.52),  // upper-right
+      Offset(-triRadius * 0.04, triRadius * 0.96),  // bottom tip
+    ];
+
+    List<Offset> projectVerts(Offset shift, double scaleX, double scaleY) {
+      return baseVerts.map((v) {
+        final rx = v.dx * math.cos(tiltZ) - v.dy * math.sin(tiltZ);
+        final ry = v.dx * math.sin(tiltZ) + v.dy * math.cos(tiltZ);
+        return Offset(
+          triCenter.dx + rx * scaleX + shift.dx,
+          triCenter.dy + ry * scaleY + shift.dy,
+        );
+      }).toList();
+    }
+
+    final double scaleX = 1.0 - tiltY.abs() * 0.14;
+    final double scaleY = 1.0 - tiltX.abs() * 0.10;
+    final cornerR = triRadius * 0.32;
+
+    // 4. Layered 3D extruded dark-plum wall shifted down-left
+    final depthVec = Offset(
+      -s * (0.068 + tiltY * 0.025),
+      s * (0.036 + tiltX * 0.018),
+    );
+    const int steps = 8;
+    for (int i = steps; i >= 1; i--) {
+      final frac = i / steps;
+      final backPath = _buildRoundedTrianglePath(
+        projectVerts(depthVec * frac, scaleX, scaleY),
+        cornerR,
+      );
+      canvas.drawPath(
+        backPath,
+        Paint()
+          ..color = Color.lerp(
+            const Color(0xFF4E052C),
+            const Color(0xFF17010D),
+            frac,
+          )!,
+      );
+    }
+
+    // 5. Vibrant Magenta/Fuchsia 3D Front Face
+    final frontPts = projectVerts(Offset.zero, scaleX, scaleY);
+    final frontPath = _buildRoundedTrianglePath(frontPts, cornerR);
+    final faceBounds = frontPath.getBounds();
+
+    final facePaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [
+          Color(0xFFF42595),
+          Color(0xFFD6137A),
+          Color(0xFF930851),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(faceBounds);
+    canvas.drawPath(frontPath, facePaint);
+
+    // Subtle beveled highlight on upper-right edge
+    canvas.drawPath(
+      frontPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, s * 0.016)
+        ..color = const Color(0xFFFF85C8).withValues(alpha: 0.45),
+    );
+
+    // 6. Cute Expressive `> <` Squinting Chevron Eyes + Tiny Mouth Dash
+    final faceCenter = Offset(
+      (frontPts[0].dx + frontPts[1].dx + frontPts[2].dx) / 3,
+      (frontPts[0].dy + frontPts[1].dy + frontPts[2].dy) / 3 - triRadius * 0.05,
+    );
+
+    Offset rotateFacePt(Offset local) {
+      final rx = (local.dx * math.cos(tiltZ) - local.dy * math.sin(tiltZ)) * scaleX;
+      final ry = (local.dx * math.sin(tiltZ) + local.dy * math.cos(tiltZ)) * scaleY;
+      return faceCenter + Offset(rx, ry);
+    }
+
+    final strokeW = math.max(1.3, s * 0.032);
+    final faceStroke = Paint()
+      ..color = const Color(0xFF1A020F)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final eyeDx = triRadius * 0.25;
+    final eyeY = -triRadius * 0.08;
+    final eyeH = triRadius * 0.12;
+    final eyeW = triRadius * 0.12;
+
+    // Left eye `>` pointing inward right
+    final leftEye = Path()
+      ..moveTo(rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY - eyeH)).dx,
+          rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY - eyeH)).dy)
+      ..lineTo(rotateFacePt(Offset(-eyeDx + eyeW * 0.5, eyeY)).dx,
+          rotateFacePt(Offset(-eyeDx + eyeW * 0.5, eyeY)).dy)
+      ..lineTo(rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY + eyeH)).dx,
+          rotateFacePt(Offset(-eyeDx - eyeW * 0.5, eyeY + eyeH)).dy);
+    canvas.drawPath(leftEye, faceStroke);
+
+    // Right eye `<` pointing inward left
+    final rightEye = Path()
+      ..moveTo(rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY - eyeH)).dx,
+          rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY - eyeH)).dy)
+      ..lineTo(rotateFacePt(Offset(eyeDx - eyeW * 0.5, eyeY)).dx,
+          rotateFacePt(Offset(eyeDx - eyeW * 0.5, eyeY)).dy)
+      ..lineTo(rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY + eyeH)).dx,
+          rotateFacePt(Offset(eyeDx + eyeW * 0.5, eyeY + eyeH)).dy);
+    canvas.drawPath(rightEye, faceStroke);
+
+    // Tiny centered dash mouth
+    final mouthY = triRadius * 0.15;
+    final mouthHalfW = triRadius * 0.10;
+    final m1 = rotateFacePt(Offset(-mouthHalfW, mouthY));
+    final m2 = rotateFacePt(Offset(mouthHalfW, mouthY));
+    canvas.drawLine(m1, m2, faceStroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MascotAiPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.showPlumBackdrop != showPlumBackdrop;
+}
+
 class AiVoiceFloatingButton extends StatelessWidget {
   final VoidCallback onPressed;
 
@@ -60,65 +359,20 @@ class AiVoiceFloatingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFFFAFAFA) : const Color(0xFF09090B);
-    final fg = isDark ? const Color(0xFF09090B) : Colors.white;
-
     return Tooltip(
       message: 'AI Voice Agent (മലയാളം / English)',
       child: Material(
         color: Colors.transparent,
+        shape: const CircleBorder(),
         child: InkWell(
           onTap: () {
             VoiceAgentService().unlockAudio();
             onPressed();
           },
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: AppColors.accent.withValues(alpha: 0.75),
-                width: 1.4,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 26,
-                  height: 26,
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF10B981), Color(0xFF059669)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.mic_rounded, size: 15, color: Colors.white),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'AI Voice',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: fg,
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ],
-            ),
+          customBorder: const CircleBorder(),
+          child: const Padding(
+            padding: EdgeInsets.all(2),
+            child: MascotAiIcon(size: 58, showPlumBackdrop: true),
           ),
         ),
       ),
@@ -391,26 +645,7 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                   ),
                   Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF10B981), Color(0xFF047857)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accent.withValues(alpha: 0.4),
-                              blurRadius: 12,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 22),
-                      ),
+                      const MascotAiIcon(size: 44, showPlumBackdrop: true),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -608,16 +843,9 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          margin: const EdgeInsets.only(top: 2, right: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.accent.withValues(alpha: 0.14),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
-                          ),
-                          child: const Icon(Icons.graphic_eq_rounded, size: 15, color: AppColors.accent),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2, right: 8),
+                          child: MascotAiIcon(size: 28, isAnimating: false, showPlumBackdrop: true),
                         ),
                         Flexible(
                           child: Container(

@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../config/constants.dart';
 import '../core/responsive_layout.dart';
 import '../core/widgets/ai_voice_assistant.dart';
-import '../core/widgets/optimized_network_image.dart';
+import '../core/widgets/premium_profile_avatar.dart';
 import '../core/widgets/profile_settings_dialog.dart';
 import '../services/city_guest_ai_service.dart';
 import '../providers/auth_provider.dart';
@@ -310,83 +310,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final mutedText = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
 
     Widget buildSquircleLimeAvatar({required double size, required double radius}) {
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: size,
-            height: size,
-            padding: const EdgeInsets.all(2.2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              gradient: const LinearGradient(
-                colors: [Color(0xFFA3E635), Color(0xFF22C55E)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-            child: Container(
-              padding: const EdgeInsets.all(1.5),
-              decoration: BoxDecoration(
-                color: sidebarBg,
-                borderRadius: BorderRadius.circular(radius - 2),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(radius - 3.5),
-                child: hasProfilePic
-                    ? OptimizedNetworkImage(
-                        imageUrl: profile.profilePicture!,
-                        fit: BoxFit.cover,
-                        transformWidth: 120,
-                        transformQuality: 70,
-                        cacheWidth: 120,
-                        cacheHeight: 120,
-                        fallback: Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            profile.name.isNotEmpty ? profile.name[0].toUpperCase() : 'U',
-                            style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 16),
-                          ),
-                        ),
-                      )
-                    : Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          profile?.name.isNotEmpty == true ? profile!.name[0].toUpperCase() : 'U',
-                          style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 16),
-                        ),
-                      ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: -2,
-            right: -2,
-            child: Container(
-              width: 11,
-              height: 11,
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981),
-                shape: BoxShape.circle,
-                border: Border.all(color: sidebarBg, width: 2),
-              ),
-            ),
-          ),
-        ],
+      return PremiumProfileAvatar(
+        imageUrl: hasProfilePic ? profile.profilePicture : null,
+        name: profile?.name ?? 'User',
+        size: size,
+        ringGapColor: sidebarBg,
       );
     }
 

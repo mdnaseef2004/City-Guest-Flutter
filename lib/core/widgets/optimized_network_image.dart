@@ -7,6 +7,8 @@ import '../utils.dart';
 class OptimizedNetworkImage extends StatefulWidget {
   final String imageUrl;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
+  final FilterQuality filterQuality;
   final double? width;
   final double? height;
   final int transformWidth;
@@ -20,6 +22,8 @@ class OptimizedNetworkImage extends StatefulWidget {
     super.key,
     required this.imageUrl,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.filterQuality = FilterQuality.medium,
     this.width,
     this.height,
     this.transformWidth = 280,
@@ -62,11 +66,12 @@ class _OptimizedNetworkImageState extends State<OptimizedNetworkImage> {
     return Image.network(
       activeUrl,
       fit: widget.fit,
+      alignment: widget.alignment,
       width: widget.width,
       height: widget.height,
       cacheWidth: widget.cacheWidth,
       cacheHeight: widget.cacheHeight,
-      filterQuality: FilterQuality.medium,
+      filterQuality: widget.filterQuality,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
         final bool isLoaded = wasSynchronouslyLoaded || frame != null;
         if (wasSynchronouslyLoaded) return child;

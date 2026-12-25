@@ -11,6 +11,7 @@ import '../../core/responsive_layout.dart';
 import '../../core/utils.dart';
 import '../../core/widgets/optimized_network_image.dart';
 import '../../core/widgets/pacman_loader.dart';
+import '../../core/widgets/premium_profile_avatar.dart';
 import '../../core/widgets/profile_settings_dialog.dart';
 import '../../models/guest_visit.dart';
 import '../../models/profile.dart';
@@ -525,90 +526,12 @@ class _DashboardViewState extends State<DashboardView> {
     }
 
     Widget rightSquircleAvatar() {
-      return Tooltip(
-        message: 'Profile Settings',
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => showProfileSettingsModal(context, onSaved: _loadStats),
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                padding: const EdgeInsets.all(2.3),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFA3E635), Color(0xFF22C55E)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(1.5),
-                  decoration: BoxDecoration(
-                    color: canvas,
-                    borderRadius: BorderRadius.circular(13.5),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: hasPic
-                        ? OptimizedNetworkImage(
-                            imageUrl: profile.profilePicture!,
-                            fit: BoxFit.cover,
-                            transformWidth: 120,
-                            transformQuality: 70,
-                            cacheWidth: 120,
-                            cacheHeight: 120,
-                            fallback: Container(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                profile.name.isNotEmpty ? profile.name[0].toUpperCase() : 'U',
-                                style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 17),
-                              ),
-                            ),
-                          )
-                        : Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Color(0xFFD9F99D), Color(0xFF86EFAC)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              profile?.name.isNotEmpty == true ? profile!.name[0].toUpperCase() : 'U',
-                              style: const TextStyle(color: Color(0xFF14532D), fontWeight: FontWeight.w800, fontSize: 17),
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: -2,
-                right: -2,
-                child: Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: canvas, width: 2),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      return PremiumProfileAvatar(
+        imageUrl: profile?.profilePicture,
+        name: profile?.name ?? 'User',
+        size: 46,
+        ringGapColor: canvas,
+        onTap: () => showProfileSettingsModal(context, onSaved: _loadStats),
       );
     }
 
