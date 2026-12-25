@@ -1,7 +1,7 @@
 name: city_guest_flutter
 description: "City Guest Relation Management Flutter Application for Mobile, Tablet, and Windows Desktop connected to Supabase."
 publish_to: 'none'
-version: 1.0.9+18
+version: 1.0.10+19
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -27,6 +27,8 @@ dependencies:
   onesignal_flutter: ^5.2.5
   firebase_core: ^3.12.1
   firebase_messaging: ^15.2.4
+  speech_to_text: ^7.5.0
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:

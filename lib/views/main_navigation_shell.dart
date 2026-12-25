@@ -5,8 +5,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../config/constants.dart';
 import '../core/responsive_layout.dart';
+import '../core/widgets/ai_voice_assistant.dart';
 import '../core/widgets/optimized_network_image.dart';
 import '../core/widgets/profile_settings_dialog.dart';
+import '../services/city_guest_ai_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/guest_provider.dart';
 import '../providers/theme_provider.dart';
@@ -167,6 +169,43 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       donationFilter: donationFilter,
     );
     setState(() => _selectedIndex = _indexOfNav(navItems, 'records'));
+  }
+
+  void _executeAiAction(AiQuickAction action, bool isSuperAdmin, bool isCro, List<NavItem> navItems) {
+    switch (action.type) {
+      case AiActionType.navigate:
+        if (action.navId != null) {
+          setState(() => _selectedIndex = _indexOfNav(navItems, action.navId!));
+        }
+        break;
+      case AiActionType.filterRecords:
+        _openFilteredRecords(
+          isSuperAdmin,
+          navItems,
+          startDate: action.startDate,
+          endDate: action.endDate,
+          donationFilter: action.donationFilter,
+        );
+        break;
+      case AiActionType.openGuestSearch:
+        if (action.searchQuery != null) {
+          Provider.of<GuestProvider>(context, listen: false)
+              .focusGuestRecord(action.searchQuery!, isSuperAdmin);
+        }
+        setState(() => _selectedIndex = _indexOfNav(navItems, 'records'));
+        break;
+      case AiActionType.openAddGuestPrefill:
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddGuestView(
+              isCroMode: isCro,
+              initialDraft: action.draft,
+            ),
+          ),
+        );
+        break;
+    }
   }
 
   Widget _getSelectedView(bool isSuperAdmin, bool isCro, List<NavItem> navItems) {
@@ -575,26 +614,41 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             ),
           ),
           extendBody: true,
-          body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (Widget child, Animation<double> animation) {
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0.0, 0.015),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
+          body: Stack(
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.0, 0.015),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: KeyedSubtree(
+                  key: ValueKey<int>(_selectedIndex),
+                  child: _getSelectedView(isSuperAdmin, isCro, navItems),
                 ),
-              );
-            },
-            child: KeyedSubtree(
-              key: ValueKey<int>(_selectedIndex),
-              child: _getSelectedView(isSuperAdmin, isCro, navItems),
-            ),
+              ),
+              Positioned(
+                right: 16,
+                bottom: 92,
+                child: AiVoiceFloatingButton(
+                  onPressed: () => showAiVoiceAssistantSheet(
+                    context,
+                    onExecuteAction: (act) =>
+                        _executeAiAction(act, isSuperAdmin, isCro, navItems),
+                  ),
+                ),
+              ),
+            ],
           ),
           bottomNavigationBar: _buildLiquidBottomNavBar(navItems, isCro),
         ),
@@ -793,20 +847,35 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
             // Main Content Body Area with Smooth Page Transition
             Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 240),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (Widget child, Animation<double> animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: child,
-                  );
-                },
-                child: KeyedSubtree(
-                  key: ValueKey<int>(_selectedIndex),
-                  child: _getSelectedView(isSuperAdmin, isCro, navItems),
-                ),
+              child: Stack(
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (Widget child, Animation<double> animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: child,
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey<int>(_selectedIndex),
+                      child: _getSelectedView(isSuperAdmin, isCro, navItems),
+                    ),
+                  ),
+                  Positioned(
+                    right: 24,
+                    bottom: 24,
+                    child: AiVoiceFloatingButton(
+                      onPressed: () => showAiVoiceAssistantSheet(
+                        context,
+                        onExecuteAction: (act) =>
+                            _executeAiAction(act, isSuperAdmin, isCro, navItems),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

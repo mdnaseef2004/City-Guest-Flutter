@@ -12,6 +12,7 @@ import '../../core/widgets/pacman_loader.dart';
 import '../../models/profile.dart';
 import '../../models/visited_place.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/city_guest_ai_service.dart';
 import '../../services/guest_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/supabase_service.dart';
@@ -20,8 +21,14 @@ import '../../services/thank_you_message_service.dart';
 class AddGuestView extends StatefulWidget {
   final bool isCroMode;
   final VoidCallback? onGuestSaved;
+  final VoiceGuestDraft? initialDraft;
 
-  const AddGuestView({super.key, this.isCroMode = false, this.onGuestSaved});
+  const AddGuestView({
+    super.key,
+    this.isCroMode = false,
+    this.onGuestSaved,
+    this.initialDraft,
+  });
 
   @override
   State<AddGuestView> createState() => _AddGuestViewState();
@@ -63,6 +70,19 @@ class _AddGuestViewState extends State<AddGuestView> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     if (authProvider.profile != null) {
       _handledByController.text = authProvider.profile!.name;
+    }
+    final draft = widget.initialDraft;
+    if (draft != null) {
+      if (draft.guestName?.isNotEmpty == true) _guestNameController.text = draft.guestName!;
+      if (draft.phoneNumber?.isNotEmpty == true) _phoneController.text = draft.phoneNumber!;
+      if (draft.place?.isNotEmpty == true) _placeController.text = draft.place!;
+      if (draft.purpose?.isNotEmpty == true) _purposeController.text = draft.purpose!;
+      if (draft.donationAmount != null && draft.donationAmount! > 0) {
+        _donationController.text = draft.donationAmount!.toStringAsFixed(0);
+      }
+      if (draft.donationTo?.isNotEmpty == true) {
+        _selectedDonationTo = draft.donationTo;
+      }
     }
     if (authProvider.isSuperAdmin) {
       SupabaseService.getUsers().then((users) {
