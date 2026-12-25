@@ -939,138 +939,218 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                     "Show top places",
                   ]);
 
+    final bool isCompactMobile = MediaQuery.sizeOf(context).width < 520;
+    final Widget langTogglePill = Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _LangChip(
+            label: 'മലയാളം',
+            active: isMl,
+            onTap: () {
+              _voice.unlockAudio();
+              setState(() => _voice.setLocale('ml-IN'));
+            },
+          ),
+          _LangChip(
+            label: 'EN',
+            active: !isMl,
+            onTap: () {
+              _voice.unlockAudio();
+              setState(() => _voice.setLocale('en-IN'));
+            },
+          ),
+        ],
+      ),
+    );
+
+    final List<Widget> headerActionIcons = [
+      IconButton(
+        tooltip: isMl ? 'അവസാന 5 ഹിസ്റ്ററി' : 'Recent 5 History',
+        padding: EdgeInsets.all(isCompactMobile ? 6 : 8),
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+        icon: Icon(
+          Icons.history_rounded,
+          color: _showHistoryPanel && _recentHistory.isNotEmpty
+              ? const Color(0xFF34D399)
+              : Colors.white70,
+          size: 20,
+        ),
+        onPressed: () {
+          setState(() => _showHistoryPanel = !_showHistoryPanel);
+        },
+      ),
+      IconButton(
+        tooltip: _autoSpeak ? 'Auto Voice On' : 'Muted',
+        padding: EdgeInsets.all(isCompactMobile ? 6 : 8),
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+        icon: Icon(
+          _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+          color: _autoSpeak ? const Color(0xFF34D399) : Colors.white54,
+          size: 20,
+        ),
+        onPressed: () {
+          _voice.unlockAudio();
+          setState(() => _autoSpeak = !_autoSpeak);
+          if (!_autoSpeak) _voice.stopSpeaking();
+        },
+      ),
+      IconButton(
+        padding: EdgeInsets.all(isCompactMobile ? 6 : 8),
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+        icon: Icon(Icons.close_rounded, color: Colors.white.withValues(alpha: 0.72), size: 20),
+        onPressed: () => Navigator.pop(context),
+      ),
+    ];
+
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.80,
-        decoration: BoxDecoration(
-          color: sheetBg,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          border: Border.all(color: borderCol, width: 1.1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 32,
-              offset: const Offset(0, -6),
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Container(
+            height: MediaQuery.of(context).size.height * (isCompactMobile ? 0.84 : 0.80),
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              border: Border.all(color: borderCol, width: 1.1),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 32,
+                  offset: const Offset(0, -6),
+                ),
+              ],
             ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            // Premium Obsidian Header
-            Container(
-              color: headerBg,
-              padding: const EdgeInsets.fromLTRB(18, 10, 12, 14),
-              child: Column(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.22),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                  Row(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                // Premium Obsidian Header (Responsive for Mobile & Desktop)
+                Container(
+                  color: headerBg,
+                  padding: EdgeInsets.fromLTRB(isCompactMobile ? 16 : 18, 10, isCompactMobile ? 12 : 12, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const MascotAiIcon(size: 44, showPlumBackdrop: true),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'City Guest AI',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isMl
-                                  ? 'മലയാളം • English • $roleBadge'
-                                  : 'Malayalam & English • $roleBadge',
-                              style: _aiTypography(
-                                isMl ? 'മലയാളം • English • $roleBadge' : 'Malayalam & English • $roleBadge',
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.68),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Language Toggle Pill
                       Container(
-                        padding: const EdgeInsets.all(3),
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 10),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.10),
+                          color: Colors.white.withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      ),
+                      if (isCompactMobile) ...[
+                        Row(
                           children: [
-                            _LangChip(
-                              label: 'മലയാളം',
-                              active: isMl,
-                              onTap: () {
-                                _voice.unlockAudio();
-                                setState(() => _voice.setLocale('ml-IN'));
-                              },
+                            const MascotAiIcon(size: 38, showPlumBackdrop: true),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'City Guest AI',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
                             ),
-                            _LangChip(
-                              label: 'EN',
-                              active: !isMl,
-                              onTap: () {
-                                _voice.unlockAudio();
-                                setState(() => _voice.setLocale('en-IN'));
-                              },
-                            ),
+                            ...headerActionIcons,
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        tooltip: isMl ? 'അവസാന 5 ഹിസ്റ്ററി' : 'Recent 5 History',
-                        icon: Icon(
-                          Icons.history_rounded,
-                          color: _showHistoryPanel && _recentHistory.isNotEmpty
-                              ? const Color(0xFF34D399)
-                              : Colors.white70,
-                          size: 20,
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppColors.accent.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: AppColors.accent.withValues(alpha: 0.45)),
+                              ),
+                              child: Text(
+                                roleBadge,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF6EE7B7),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isMl ? 'മലയാളം • English' : 'Malayalam & English',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _aiTypography(
+                                  isMl ? 'മലയാളം • English' : 'Malayalam & English',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            langTogglePill,
+                          ],
                         ),
-                        onPressed: () {
-                          setState(() => _showHistoryPanel = !_showHistoryPanel);
-                        },
-                      ),
-                      IconButton(
-                        tooltip: _autoSpeak ? 'Auto Voice On' : 'Muted',
-                        icon: Icon(
-                          _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                          color: _autoSpeak ? const Color(0xFF34D399) : Colors.white54,
-                          size: 20,
+                      ] else
+                        Row(
+                          children: [
+                            const MascotAiIcon(size: 44, showPlumBackdrop: true),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'City Guest AI',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isMl
+                                        ? 'മലയാളം • English • $roleBadge'
+                                        : 'Malayalam & English • $roleBadge',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: _aiTypography(
+                                      isMl ? 'മലയാളം • English • $roleBadge' : 'Malayalam & English • $roleBadge',
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white.withValues(alpha: 0.68),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            langTogglePill,
+                            const SizedBox(width: 4),
+                            ...headerActionIcons,
+                          ],
                         ),
-                        onPressed: () {
-                          _voice.unlockAudio();
-                          setState(() => _autoSpeak = !_autoSpeak);
-                          if (!_autoSpeak) _voice.stopSpeaking();
-                        },
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.close_rounded, color: Colors.white.withValues(alpha: 0.72), size: 20),
-                        onPressed: () => Navigator.pop(context),
-                      ),
                     ],
                   ),
-                ],
-              ),
-            ),
+                ),
 
             // Quick Options Strip (Scan Photo + Role-Scoped Prompt Chips)
             Container(
@@ -1574,7 +1654,7 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
 
             // Premium Input & Mic Dock
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+              padding: EdgeInsets.fromLTRB(isCompactMobile ? 10 : 14, 10, isCompactMobile ? 10 : 14, 14),
               decoration: BoxDecoration(
                 color: cardBg,
                 border: Border(top: BorderSide(color: borderCol)),
@@ -1587,8 +1667,8 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                       onTap: _toggleMic,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
-                        width: 48,
-                        height: 48,
+                        width: isCompactMobile ? 42 : 46,
+                        height: isCompactMobile ? 42 : 46,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             colors: _isListening
@@ -1609,19 +1689,19 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                         child: Icon(
                           _isListening ? Icons.stop_rounded : Icons.mic_rounded,
                           color: Colors.white,
-                          size: 22,
+                          size: isCompactMobile ? 20 : 22,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: isCompactMobile ? 6 : 8),
                     Tooltip(
                       message: isMl ? 'ഫോട്ടോ സ്കാൻ ചെയ്യുക (പേര്, നമ്പർ, സ്ഥലം)' : 'Scan Guest Photo (Name, Phone, Place)',
                       child: InkWell(
                         onTap: _isThinking ? null : _pickAndScanPhoto,
                         borderRadius: BorderRadius.circular(999),
                         child: Container(
-                          width: 44,
-                          height: 44,
+                          width: isCompactMobile ? 40 : 44,
+                          height: isCompactMobile ? 40 : 44,
                           decoration: BoxDecoration(
                             color: softBg,
                             shape: BoxShape.circle,
@@ -1629,13 +1709,13 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                           ),
                           child: Icon(
                             Icons.document_scanner_outlined,
-                            size: 20,
+                            size: isCompactMobile ? 18 : 20,
                             color: ink,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: isCompactMobile ? 6 : 8),
                     Expanded(
                       child: TextField(
                         controller: _textController,
@@ -1645,27 +1725,31 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                         onSubmitted: _sendQuery,
                         style: _aiTypography(
                           _textController.text,
-                          fontSize: 14,
+                          fontSize: isCompactMobile ? 13.5 : 14,
                           fontWeight: FontWeight.w500,
                           color: ink,
                           height: 1.35,
                         ),
                         decoration: InputDecoration(
                           hintText: isMl
-                              ? 'ചോദിക്കുക അല്ലെങ്കിൽ മൈക്ക് അമർത്തുക...'
-                              : 'Ask in Malayalam or English...',
+                              ? (isCompactMobile ? 'ചോദിക്കുക / ടൈപ്പ്...' : 'ചോദിക്കുക അല്ലെങ്കിൽ മൈക്ക് അമർത്തുക...')
+                              : (isCompactMobile ? 'Ask or type...' : 'Ask in Malayalam or English...'),
                           hintStyle: _aiTypography(
                             isMl
-                                ? 'ചോദിക്കുക അല്ലെങ്കിൽ മൈക്ക് അമർത്തുക...'
-                                : 'Ask in Malayalam or English...',
-                            fontSize: 13,
+                                ? (isCompactMobile ? 'ചോദിക്കുക / ടൈപ്പ്...' : 'ചോദിക്കുക അല്ലെങ്കിൽ മൈക്ക് അമർത്തുക...')
+                                : (isCompactMobile ? 'Ask or type...' : 'Ask in Malayalam or English...'),
+                            fontSize: isCompactMobile ? 12.2 : 13,
                             fontWeight: FontWeight.w500,
                             color: muted,
                             height: 1.3,
                           ),
                           filled: true,
                           fillColor: softBg,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          isDense: isCompactMobile,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: isCompactMobile ? 14 : 16,
+                            vertical: isCompactMobile ? 11 : 12,
+                          ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(999),
                             borderSide: BorderSide(color: borderCol),
@@ -1677,20 +1761,20 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: isCompactMobile ? 6 : 8),
                     InkWell(
                       onTap: () => _sendQuery(_textController.text),
                       borderRadius: BorderRadius.circular(999),
                       child: Container(
-                        width: 46,
-                        height: 46,
+                        width: isCompactMobile ? 42 : 46,
+                        height: isCompactMobile ? 42 : 46,
                         decoration: BoxDecoration(
                           color: isDark ? Colors.white : const Color(0xFF09090B),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           Icons.arrow_upward_rounded,
-                          size: 20,
+                          size: isCompactMobile ? 19 : 20,
                           color: isDark ? const Color(0xFF09090B) : Colors.white,
                         ),
                       ),
@@ -1699,7 +1783,9 @@ class _AiVoiceAssistantSheetState extends State<_AiVoiceAssistantSheet> {
                 ),
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
